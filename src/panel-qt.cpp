@@ -16,6 +16,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
+#include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFrame>
@@ -1075,6 +1076,15 @@ public:
 		setStyleSheet(kSheet + QString("QWidget#dock{background:#0d1117;}"));
 		setObjectName("dock");
 		setAttribute(Qt::WA_StyledBackground);
+		/* solo pruebas/capturas: mostrar el panel acoplable flotando */
+		if (qEnvironmentVariableIsSet("ALERTATRON_MOSTRAR_DOCK"))
+			QTimer::singleShot(3000, this, [this] {
+				if (auto *d = qobject_cast<QDockWidget *>(parentWidget())) {
+					d->setFloating(true);
+					d->resize(270, 400);
+					d->show();
+				}
+			});
 		auto *v = new QVBoxLayout(this);
 		v->setContentsMargins(6, 6, 6, 6);
 		banner_ = new QPushButton(T("Panel.AnadirFuente"), this);

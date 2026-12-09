@@ -32,5 +32,5 @@ fit(Image.open(f'{src}/general.png'), (200, 100, 1380, 820)).save(f'{out}/paso-2
 fit(Image.open(f'{src}/twitch.png'), (10, 110, 1170, 380)).save(f'{out}/paso-3.png')
 fit(Image.open(f'{src}/twitch.png'), (10, 160, 1170, 690)).save(f'{out}/paso-4.png')
 fit(Image.open(f'{src}/variacion.png'), (270, 170, 1170, 600)).save(f'{out}/paso-5.png')
-fit(Image.open(f'{src}/dock.png'), (0, 150, 1080, 720)).save(f'{out}/paso-6.png')
+fit(Image.open(f'{src}/dock.png'), (0, 0, 1080, 720)).save(f'{out}/paso-6.png')
 print('listo', out)
