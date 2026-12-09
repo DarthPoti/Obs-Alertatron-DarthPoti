@@ -54,8 +54,17 @@ static obs_source_t *make_text(const char *name, int size, uint32_t color, bool 
 {
 	obs_data_t *s = obs_data_create();
 	obs_data_t *font = obs_data_create();
+	/* una fuente que exista en cada sistema (DejaVu no viene en Windows ni Mac) */
+#if defined(_WIN32)
+	obs_data_set_string(font, "face", "Segoe UI");
+	obs_data_set_string(font, "style", bold ? "Bold" : "Regular");
+#elif defined(__APPLE__)
+	obs_data_set_string(font, "face", "Helvetica Neue");
+	obs_data_set_string(font, "style", bold ? "Bold" : "Regular");
+#else
 	obs_data_set_string(font, "face", "DejaVu Sans");
 	obs_data_set_string(font, "style", bold ? "Bold" : "Book");
+#endif
 	obs_data_set_int(font, "size", size);
 	obs_data_set_int(font, "flags", bold ? OBS_FONT_BOLD : 0);
 	obs_data_set_obj(s, "font", font);
