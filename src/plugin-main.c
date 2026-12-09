@@ -13,6 +13,8 @@
 #include "config.h"
 #include "twitch.h"
 #include "qtbridge.h"
+#include "guide.h"
+#include "updater.h"
 
 
 OBS_DECLARE_MODULE()
@@ -72,6 +74,8 @@ void obs_module_post_load(void)
 	alt_apply_enabled();
 	alt_menu_add(obs_module_text("Menu.Panel"), obs_module_text("Menu.PanelPlano"), -1, open_panel, NULL);
 	alt_qt_dock_add();
+	alertatron_guide_init();
+	alertatron_updater_init();
 	/* pruebas automaticas: abre el panel al arrancar */
 	if (getenv("ALERTATRON_ABRIR_PANEL"))
 		obs_frontend_add_event_callback(test_open, NULL);
@@ -79,7 +83,9 @@ void obs_module_post_load(void)
 
 void obs_module_unload(void)
 {
+	alertatron_guide_shutdown();
 	alt_menu_shutdown();
+	alertatron_updater_shutdown();
 	alt_twitch_shutdown();
 	alt_eventsub_stop();
 	alt_alerts_shutdown();
