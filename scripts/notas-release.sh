@@ -21,7 +21,7 @@ if [ -z "${NOTAS//[[:space:]]/}" ]; then
 fi
 
 cat <<MD
-<p align="center"><img src="https://github.com/$REPO/raw/main/assets/alertatron-social-1280x640.png" alt="Alertatron by DarthPoti" width="720"></p>
+<p align="center"><img src="https://github.com/$REPO/raw/v$V/assets/alertatron-social-1280x640.png" alt="Alertatron by DarthPoti" width="720"></p>
 
 # Alertatron $V by DarthPoti
 
@@ -33,7 +33,7 @@ $NOTAS
 - **macOS**: descarga el zip de Mac, descomprímelo y abre \`instalar.command\`.
 - **Linux**: descarga el \`.tar.gz\` y copia la carpeta \`alertatron\` a \`~/.config/obs-studio/plugins/\`.
 
-Historial completo: [CHANGELOG.md](https://github.com/$REPO/blob/main/CHANGELOG.md)
+Historial completo: [CHANGELOG.md](https://github.com/$REPO/blob/v$V/CHANGELOG.md)
 
 Desarrollado con ayuda de IA (ver «Uso de IA» en el README).
 MD
