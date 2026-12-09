@@ -20,4 +20,7 @@ done
 g++ -shared "$OBJ"/*.o -o "$OUT/bin/64bit/alertatron.so" \
   -lobs -lobs-frontend-api -lcurl -lpthread -lm $(pkg-config --libs Qt6Widgets)
 cp -r "$ROOT/data/." "$OUT/data/"
-echo "Listo: $OUT (copiar a ~/.config/obs-studio/plugins/)"
+PKG="Alertatron-$VERSION-linux-x86_64"
+(cd "$ROOT/build/linux" && rm -rf "$PKG" && mkdir "$PKG" && cp -r alertatron "$PKG/" \
+  && cp "$ROOT/LICENSE" "$ROOT/README.md" "$PKG/" && tar -czf "$PKG.tar.gz" "$PKG")
+echo "Listo: $OUT (copiar a ~/.config/obs-studio/plugins/) y build/linux/$PKG.tar.gz"

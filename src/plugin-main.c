@@ -7,7 +7,6 @@
 #include <obs-module.h>
 #include <stdlib.h>
 #include <obs-frontend-api.h>
-#include <curl/curl.h>
 #include "alerts.h"
 #include "eventsub.h"
 #include "version.h"
@@ -72,6 +71,7 @@ void obs_module_post_load(void)
 	alt_twitch_init();
 	alt_apply_enabled();
 	alt_menu_add(obs_module_text("Menu.Panel"), obs_module_text("Menu.PanelPlano"), -1, open_panel, NULL);
+	alt_qt_dock_add();
 	/* pruebas automaticas: abre el panel al arrancar */
 	if (getenv("ALERTATRON_ABRIR_PANEL"))
 		obs_frontend_add_event_callback(test_open, NULL);

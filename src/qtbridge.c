@@ -20,6 +20,7 @@ struct qt_fns {
 	ct_codepoti_menu_remove_fn menu_remove;
 	alt_panel_show_fn panel_show;
 	alt_panel_close_fn panel_close;
+	alt_dock_create_fn dock_create;
 };
 
 #ifdef _WIN32
@@ -54,6 +55,7 @@ static const struct qt_fns *qt(void)
 			f.menu_remove = (ct_codepoti_menu_remove_fn)(void *)GetProcAddress(h, "ct_codepoti_menu_remove");
 			f.panel_show = (alt_panel_show_fn)(void *)GetProcAddress(h, "alt_panel_show");
 			f.panel_close = (alt_panel_close_fn)(void *)GetProcAddress(h, "alt_panel_close");
+			f.dock_create = (alt_dock_create_fn)(void *)GetProcAddress(h, "alt_dock_create");
 		}
 		if (!f.show)
 			blog(LOG_WARNING, "[Alertatron] no se pudo cargar la parte Qt (%s, error %lu/%lu)", path,
@@ -66,14 +68,14 @@ static const struct qt_fns *qt(void)
 #elif defined(CT_NO_QT)
 static const struct qt_fns *qt(void)
 {
-	static const struct qt_fns f = {NULL, NULL, NULL, NULL, NULL, NULL};
+	static const struct qt_fns f = {NULL, NULL, NULL, NULL, NULL, NULL, NULL};
 	return &f;
 }
 #else
 static const struct qt_fns *qt(void)
 {
 	static const struct qt_fns f = {ct_guide_qt_show, ct_codepoti_menu_add, ct_codepoti_menu_check,
-					ct_codepoti_menu_remove, alt_panel_show, alt_panel_close};
+					ct_codepoti_menu_remove, alt_panel_show, alt_panel_close, alt_dock_create};
 	return &f;
 }
 #endif
@@ -91,6 +93,19 @@ bool alt_qt_panel_show(void)
 	if (!f->panel_show)
 		return false;
 	return f->panel_show(ALT_UI_ABI, obs_frontend_get_main_window(), alt_core_api_get()) != 0;
+}
+
+static bool dock_added = false;
+
+/* Paneles › Alertatron (acoplable junto a Escenas, Fuentes...) */
+void alt_qt_dock_add(void)
+{
+	const struct qt_fns *f = qt();
+	if (dock_added || !f->dock_create)
+		return;
+	void *w = f->dock_create(ALT_UI_ABI, alt_core_api_get());
+	if (w && obs_frontend_add_dock_by_id("alertatron-dock", obs_module_text("Dock.Titulo"), w))
+		dock_added = true;
 }
 
 static bool exit_hooked = false;

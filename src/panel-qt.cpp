@@ -874,7 +874,127 @@ private:
 
 QPointer<Panel> g_panel;
 
+/* ---------- panel compacto acoplable (Paneles › Alertatron) ----------
+ * Lo que se usa en directo: cola, pausar, saltar, ultimas alertas con
+ * Repetir y boton para abrir el disenador completo. */
+class Dock : public QWidget {
+public:
+	Dock() : QWidget(nullptr)
+	{
+		setStyleSheet(kSheet + QString("QWidget#dock{background:#0d1117;}"));
+		setObjectName("dock");
+		setAttribute(Qt::WA_StyledBackground);
+		auto *v = new QVBoxLayout(this);
+		v->setContentsMargins(6, 6, 6, 6);
+		banner_ = new QPushButton(T("Panel.AnadirFuente"), this);
+		banner_->setObjectName("primary");
+		banner_->setToolTip(T("Panel.SinFuente"));
+		v->addWidget(banner_);
+		status_ = new QLabel(this);
+		status_->setWordWrap(true);
+		status_->setObjectName("hint");
+		v->addWidget(status_);
+		auto *row = new QHBoxLayout();
+		pause_ = new QPushButton(T("Dock.Pausar"), this);
+		pause_->setCheckable(true);
+		auto *skip = new QPushButton(T("Dock.Saltar"), this);
+		row->addWidget(pause_);
+		row->addWidget(skip);
+		v->addLayout(row);
+		queue_ = new QLabel(this);
+		queue_->setObjectName("hint");
+		v->addWidget(queue_);
+		list_ = new QListWidget(this);
+		list_->setToolTip(T("Dock.RepetirAyuda"));
+		v->addWidget(list_, 1);
+		auto *row2 = new QHBoxLayout();
+		auto *rep = new QPushButton(T("Panel.Repetir"), this);
+		auto *open = new QPushButton(T("Dock.AbrirPanel"), this);
+		open->setObjectName("primary");
+		row2->addWidget(rep);
+		row2->addWidget(open);
+		v->addLayout(row2);
+		setMinimumWidth(220);
+
+		connect(banner_, &QPushButton::clicked, this, [this] {
+			A->add_source_to_current_scene();
+			tick();
+		});
+		connect(pause_, &QPushButton::toggled, this, [](bool on) { A->set_paused(on); });
+		connect(skip, &QPushButton::clicked, this, [] { A->skip(); });
+		connect(rep, &QPushButton::clicked, this, [this] {
+			if (list_->currentRow() >= 0)
+				A->history_replay(list_->currentRow());
+		});
+		connect(list_, &QListWidget::itemDoubleClicked, this,
+			[this](QListWidgetItem *it) { A->history_replay(list_->row(it)); });
+		connect(open, &QPushButton::clicked, this, [this] { alt_panel_show(ALT_UI_ABI, window(), A); });
+		timer_.setInterval(1000);
+		connect(&timer_, &QTimer::timeout, this, [this] { tick(); });
+		timer_.start();
+		tick();
+		/* la primera vez se ve (OBS crea los paneles nuevos ocultos);
+		 * luego OBS recuerda si lo quitas o donde lo acoplas */
+		if (A->dock_first_time())
+			QTimer::singleShot(1500, this, [this] {
+				if (QWidget *d = parentWidget())
+					d->show();
+			});
+	}
+
+private:
+	void tick()
+	{
+		banner_->setVisible(A->source_count() == 0);
+		char buf[512];
+		A->account_status(0, buf, sizeof(buf));
+		status_->setText("Twitch: " + u8(buf));
+		pause_->blockSignals(true);
+		pause_->setChecked(A->paused());
+		pause_->blockSignals(false);
+		queue_->setText(T("Panel.EnCola").arg(A->queued()));
+		int n = A->history_count();
+		if (n > 50)
+			n = 50;
+		alt_history_row top{};
+		bool have = n > 0 && A->history_row(0, &top);
+		QString sig = QString::number(A->history_count()) + "|" + (have ? u8(top.when) + u8(top.user) : "");
+		if (sig == sig_)
+			return;
+		sig_ = sig;
+		int sel = list_->currentRow();
+		list_->clear();
+		for (int i = 0; i < n; i++) {
+			alt_history_row r{};
+			if (!A->history_row(i, &r))
+				break;
+			char lab[128];
+			A->kind_label(r.kind, lab, sizeof(lab));
+			QString line = u8(r.when).left(5) + "  " + u8(r.user) + " · " + u8(lab);
+			if (r.summary[0])
+				line += " · " + u8(r.summary);
+			list_->addItem(line);
+		}
+		if (sel >= 0 && sel < list_->count())
+			list_->setCurrentRow(sel);
+	}
+
+	QPushButton *banner_, *pause_;
+	QLabel *status_, *queue_;
+	QListWidget *list_;
+	QString sig_;
+	QTimer timer_;
+};
+
 } // namespace
+
+extern "C" void *alt_dock_create(int abi, const struct alt_core_api *api)
+{
+	if (abi != ALT_UI_ABI || !api || api->abi != ALT_UI_ABI)
+		return nullptr;
+	A = api;
+	return new Dock();
+}
 
 extern "C" int alt_panel_show(int abi, void *parent, const struct alt_core_api *api)
 {

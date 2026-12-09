@@ -64,6 +64,8 @@ struct alt_core_api {
 	bool (*var_cond_supported)(int kind, int cond);
 	/* primera vez: crea la fuente en la escena actual; true = creada */
 	bool (*auto_source)(char *scene_name, size_t n);
+	/* true solo la primera vez que se crea el panel acoplable */
+	bool (*dock_first_time)(void);
 };
 
 #if defined(_WIN32) && defined(CT_GUIDE_DLL)
@@ -75,6 +77,10 @@ struct alt_core_api {
 /* Abre (o trae al frente) el panel. parent = ventana principal de OBS. */
 ALT_UI_API int alt_panel_show(int abi, void *parent, const struct alt_core_api *api);
 typedef int (*alt_panel_show_fn)(int abi, void *parent, const struct alt_core_api *api);
+/* Panel compacto para acoplar en OBS (obs_frontend_add_dock_by_id). Devuelve
+ * un QWidget* que pasa a ser de OBS. */
+ALT_UI_API void *alt_dock_create(int abi, const struct alt_core_api *api);
+typedef void *(*alt_dock_create_fn)(int abi, const struct alt_core_api *api);
 /* Al cerrar OBS */
 ALT_UI_API void alt_panel_close(void);
 typedef void (*alt_panel_close_fn)(void);
