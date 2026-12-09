@@ -75,6 +75,7 @@ const char *kSheet =
 	"QPushButton#primary{background:#1f3a66;border-color:#4f80d1;font-weight:bold;}"
 	"QPushButton#danger{border-color:#c43b3b;}"
 	"QPushButton:checked{background:#c43b3b;border-color:#e05a68;}"
+	"QLabel#ok{background:#10241a;border:1px solid #3fae6a;border-radius:8px;padding:10px;}"
 	"QFrame#banner{background:#2a1c10;border:1px solid #e0a050;border-radius:8px;}";
 
 /* ---------- vista previa (dibujo aproximado de la plantilla) ---------- */
@@ -725,6 +726,14 @@ public:
 			tick();
 		});
 
+		char scene[256] = "";
+		if (A->auto_source(scene, sizeof(scene))) {
+			auto *ok = new QLabel(T("Panel.FuenteCreada").arg(u8(scene)), this);
+			ok->setObjectName("ok");
+			ok->setWordWrap(true);
+			v->addWidget(ok);
+		}
+
 		tabs_ = new QTabWidget(this);
 		v->addWidget(tabs_, 1);
 
@@ -873,10 +882,20 @@ extern "C" int alt_panel_show(int abi, void *parent, const struct alt_core_api *
 		return 0;
 	A = api;
 	if (!g_panel) {
-		g_panel = new Panel(static_cast<QWidget *>(parent));
+		/* ventana propia (sin padre): sale en la barra de tareas y se puede
+		 * maximizar, minimizar y mover a otra pantalla como cualquier programa */
+		(void)parent;
+		g_panel = new Panel(nullptr);
+		g_panel->setWindowFlags(Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+					Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
 		g_panel->setAttribute(Qt::WA_DeleteOnClose);
+		if (auto *mw = static_cast<QWidget *>(parent))
+			g_panel->setWindowIcon(mw->windowIcon());
 	}
-	g_panel->show();
+	if (g_panel->isMinimized())
+		g_panel->showNormal();
+	else
+		g_panel->show();
 	g_panel->raise();
 	g_panel->activateWindow();
 	return 1;

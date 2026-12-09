@@ -251,6 +251,41 @@ static bool c_add_source(void)
 	return ok;
 }
 
+/* La primera vez que se abre el panel, si no hay fuente en ninguna escena,
+ * se crea sola en la escena actual (una sola vez: si luego la borras, el
+ * panel avisa con el boton para volver a ponerla). */
+static bool c_auto_source(char *scene_name, size_t n)
+{
+	char *p = obs_module_config_path("estado.json");
+	if (!p)
+		return false;
+	obs_data_t *st = obs_data_create_from_json_file_safe(p, "bak");
+	if (!st)
+		st = obs_data_create();
+	bool done = obs_data_get_bool(st, "fuente_auto");
+	bool created = false;
+	if (!done) {
+		if (c_source_count() == 0 && c_add_source()) {
+			created = true;
+			obs_source_t *sc = obs_frontend_preview_program_mode_active()
+						   ? obs_frontend_get_current_preview_scene()
+						   : obs_frontend_get_current_scene();
+			snprintf(scene_name, n, "%s", sc ? obs_source_get_name(sc) : "");
+			obs_source_release(sc);
+		}
+		obs_data_set_bool(st, "fuente_auto", true);
+		char *dir = obs_module_config_path("");
+		if (dir) {
+			os_mkdirs(dir);
+			bfree(dir);
+		}
+		obs_data_save_json_safe(st, p, "tmp", "bak");
+	}
+	obs_data_release(st);
+	bfree(p);
+	return created;
+}
+
 static const char *c_text(const char *key)
 {
 	return obs_module_text(key);
@@ -267,7 +302,7 @@ const struct alt_core_api *alt_core_api_get(void)
 		ALT_UI_ABI,  c_supported, c_label,  c_get,     c_set,      c_import,   c_default_sound,
 		c_template,  c_test,      c_skip,   c_set_paused, c_paused, c_queued,  c_hcount,
 		c_hrow,      c_hreplay,   c_hclear, c_status,  c_connected, c_login,   c_logout,
-		c_source_count, c_add_source, c_text, c_var_cond,
+		c_source_count, c_add_source, c_text, c_var_cond, c_auto_source,
 	};
 	return &api;
 }

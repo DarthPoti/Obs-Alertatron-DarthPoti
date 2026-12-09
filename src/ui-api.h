@@ -62,6 +62,8 @@ struct alt_core_api {
 	const char *(*text)(const char *key);
 	/* variaciones: que condiciones admite cada evento */
 	bool (*var_cond_supported)(int kind, int cond);
+	/* primera vez: crea la fuente en la escena actual; true = creada */
+	bool (*auto_source)(char *scene_name, size_t n);
 };
 
 #if defined(_WIN32) && defined(CT_GUIDE_DLL)
