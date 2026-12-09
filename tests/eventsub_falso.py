@@ -35,6 +35,11 @@ async def handler(ws):
         await ws.send(notif("channel.follow", {"user_name": "Seguidor1"}, "dup-1"))  # repetido
         await ws.send(notif("channel.cheer", {"user_name": "Bitero", "is_anonymous": False, "bits": 500, "message": "toma bits"}))
         await ws.send(notif("channel.subscription.message", {"user_name": "Fiel", "tier": "2000", "cumulative_months": 14, "message": {"text": "14 meses!"}}))
+        # avisos del chat: sub con Prime, resub nivel 3, regalo (se ignora)
+        await ws.send(notif("channel.chat.notification", {"chatter_user_name": "Primero", "chatter_is_anonymous": False, "notice_type": "sub", "sub": {"sub_tier": "1000", "is_prime": True, "duration_months": 1}, "message": {"text": ""}}))
+        await ws.send(notif("channel.chat.notification", {"chatter_user_name": "Veterano", "chatter_is_anonymous": False, "notice_type": "resub", "resub": {"cumulative_months": 30, "sub_tier": "3000", "is_prime": False, "is_gift": False}, "message": {"text": "30 meses"}}))
+        await ws.send(notif("channel.chat.notification", {"chatter_user_name": "Otro", "notice_type": "sub_gift", "sub_gift": {}}))
+        await ws.send(notif("channel.subscribe", {"user_name": "Regalado", "tier": "1000", "is_gift": True}))
         await asyncio.sleep(4)  # sin nada: el keepalive no debe cortar antes de 3+5 s
         await ws.send(msg("session_keepalive", {}))
         await ws.send(msg("session_reconnect", {"session": {"id": "S1", "reconnect_url": "ws://127.0.0.1:8765/otra"}}))

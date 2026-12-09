@@ -20,7 +20,7 @@
 #define DEFAULT_WS "wss://eventsub.wss.twitch.tv/ws"
 #define DEFAULT_HELIX "https://api.twitch.tv/helix"
 
-enum cond { C_BROADCASTER, C_BROADCASTER_MOD, C_TO_BROADCASTER };
+enum cond { C_BROADCASTER, C_BROADCASTER_MOD, C_TO_BROADCASTER, C_CHAT };
 
 static const struct {
 	enum alt_kind kind;
@@ -28,6 +28,10 @@ static const struct {
 	enum cond cond;
 	const char *fallback_version; /* si Twitch no acepta la primera */
 } types[] = {
+	/* subs y resubs: el aviso del chat dice si son de Prime (pide
+	 * user:read:chat); si Twitch no lo acepta (token antiguo) se usan
+	 * channel.subscribe y channel.subscription.message */
+	{ALT_SUB, "channel.chat.notification", "1", C_CHAT},
 	{ALT_FOLLOW, "channel.follow", "2", C_BROADCASTER_MOD},
 	{ALT_SUB, "channel.subscribe", "1", C_BROADCASTER},
 	{ALT_RESUB, "channel.subscription.message", "1", C_BROADCASTER},
@@ -110,12 +114,20 @@ static int subscribe_all(struct run *r, const char *session)
 	struct dstr url = {0};
 	dstr_printf(&url, "%s/eventsub/subscriptions", helix_base());
 	int ok = 0;
+	bool chat_ok = false;
 	for (size_t i = 0; i < NTYPES && !r->stop; i++) {
-		if (!r->cfg.enabled[types[i].kind])
+		bool en = r->cfg.enabled[types[i].kind];
+		if (types[i].cond == C_CHAT)
+			en = r->cfg.enabled[ALT_SUB] || r->cfg.enabled[ALT_RESUB];
+		else if (chat_ok && (types[i].kind == ALT_SUB || types[i].kind == ALT_RESUB))
+			en = false; /* ya llegan por el aviso del chat */
+		if (!en)
 			continue;
 		const char *b = r->cfg.broadcaster_id;
 		struct dstr cond = {0}, body = {0};
-		if (types[i].cond == C_BROADCASTER_MOD)
+		if (types[i].cond == C_CHAT)
+			dstr_printf(&cond, "{\"broadcaster_user_id\":\"%s\",\"user_id\":\"%s\"}", b, b);
+		else if (types[i].cond == C_BROADCASTER_MOD)
 			dstr_printf(&cond, "{\"broadcaster_user_id\":\"%s\",\"moderator_user_id\":\"%s\"}", b, b);
 		else if (types[i].cond == C_TO_BROADCASTER)
 			dstr_printf(&cond, "{\"to_broadcaster_user_id\":\"%s\"}", b);
@@ -138,6 +150,8 @@ static int subscribe_all(struct run *r, const char *session)
 		}
 		if (st == 202) {
 			ok++;
+			if (types[i].cond == C_CHAT)
+				chat_ok = true;
 		} else {
 			blog(LOG_WARNING, "[Alertatron] Twitch no acepto %s (HTTP %ld): %.200s", types[i].type, st,
 			     resp ? resp : "sin respuesta");
@@ -157,6 +171,43 @@ static void copy_str(char *dst, size_t n, obs_data_t *d, const char *key)
 	snprintf(dst, n, "%s", v ? v : "");
 }
 
+/* channel.chat.notification: solo sub y resub (con nivel y Prime) */
+static bool parse_chat_notification(obs_data_t *e, struct alt_event *ev)
+{
+	const char *nt = obs_data_get_string(e, "notice_type");
+	bool resub = nt && !strcmp(nt, "resub");
+	if (!nt || (strcmp(nt, "sub") != 0 && !resub))
+		return false;
+	obs_data_t *d = obs_data_get_obj(e, resub ? "resub" : "sub");
+	if (!d)
+		return false;
+	/* resub regalado: lo cuenta la alerta de regalos */
+	if (resub && obs_data_get_bool(d, "is_gift")) {
+		obs_data_release(d);
+		return false;
+	}
+	ev->kind = resub ? ALT_RESUB : ALT_SUB;
+	copy_str(ev->user, sizeof(ev->user), e, "chatter_user_name");
+	if (obs_data_get_bool(e, "chatter_is_anonymous"))
+		ev->user[0] = 0;
+	const char *tier = obs_data_get_string(d, "sub_tier");
+	ev->tier = tier && *tier ? atoi(tier) / 1000 : 1;
+	if (obs_data_get_bool(d, "is_prime"))
+		ev->tier = ALT_TIER_PRIME;
+	if (resub) {
+		ev->months = (int)obs_data_get_int(d, "cumulative_months");
+		obs_data_t *m = obs_data_get_obj(e, "message");
+		if (m) {
+			copy_str(ev->message, sizeof(ev->message), m, "text");
+			obs_data_release(m);
+		}
+	} else {
+		ev->months = 1;
+	}
+	obs_data_release(d);
+	return true;
+}
+
 static bool parse_event(const char *type, obs_data_t *e, struct alt_event *ev)
 {
 	size_t i;
@@ -167,6 +218,11 @@ static bool parse_event(const char *type, obs_data_t *e, struct alt_event *ev)
 		return false;
 	ev->platform = ALT_TWITCH;
 	ev->kind = types[i].kind;
+	if (types[i].cond == C_CHAT)
+		return parse_chat_notification(e, ev);
+	/* sub regalada: ya sale la alerta de subs regaladas de quien regala */
+	if (ev->kind == ALT_SUB && obs_data_get_bool(e, "is_gift"))
+		return false;
 	copy_str(ev->user, sizeof(ev->user), e, "user_name");
 	if (obs_data_get_bool(e, "is_anonymous"))
 		ev->user[0] = 0;

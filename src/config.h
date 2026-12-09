@@ -26,7 +26,7 @@ enum alt_var_cond {
 	ALT_VC_MIN_AMOUNT = 0, /* cantidad >= valor (bits, espectadores, subs regaladas...) */
 	ALT_VC_EXACT = 1,      /* cantidad == valor */
 	ALT_VC_RANDOM = 2,     /* al azar: valor = % de probabilidad (1-100) */
-	ALT_VC_TIER = 3,       /* nivel de sub == valor (1, 2, 3) */
+	ALT_VC_TIER = 3,       /* nivel de sub == valor (1, 2, 3; 4 = Prime) */
 	ALT_VC_MONTHS = 4,     /* meses >= valor (resub) */
 	ALT_VC_COUNT
 };

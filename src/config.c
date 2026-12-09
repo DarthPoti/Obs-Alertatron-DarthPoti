@@ -300,8 +300,14 @@ char *alt_format(const char *tpl, const struct alt_event *ev)
 					v = ev->user[0] ? ev->user : T_("Anonimo");
 				else if (n == 8 && !strncmp(p + 1, "cantidad", 8))
 					snprintf(num, sizeof(num), "%lld", (long long)ev->amount), v = num;
-				else if (n == 5 && !strncmp(p + 1, "nivel", 5))
-					snprintf(num, sizeof(num), "%lld", (long long)ev->amount), v = num;
+				else if (n == 5 && !strncmp(p + 1, "nivel", 5)) {
+					bool sub = ev->kind == ALT_SUB || ev->kind == ALT_RESUB || ev->kind == ALT_SUB_GIFT;
+					if (sub && ev->tier == ALT_TIER_PRIME)
+						v = "Prime";
+					else
+						snprintf(num, sizeof(num), "%lld", sub ? (long long)ev->tier : (long long)ev->amount),
+							v = num;
+				}
 				else if (n == 5 && !strncmp(p + 1, "meses", 5))
 					snprintf(num, sizeof(num), "%d", ev->months), v = num;
 				else if (n == 7 && !strncmp(p + 1, "mensaje", 7))

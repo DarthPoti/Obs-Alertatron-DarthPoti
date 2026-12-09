@@ -61,6 +61,11 @@ int main(void)
 	alt_config_set(ALT_TWITCH, ALT_SUB, &c);
 	CHECK(pick(ALT_SUB, 0, 1, 0), "base");
 	CHECK(pick(ALT_SUB, 0, 3, 0), "nivel3");
+	/* Prime */
+	var(&c, 2, ALT_VC_TIER, ALT_TIER_PRIME, "prime");
+	alt_config_set(ALT_TWITCH, ALT_SUB, &c);
+	CHECK(pick(ALT_SUB, 0, ALT_TIER_PRIME, 0), "prime");
+	CHECK(pick(ALT_SUB, 0, 1, 0), "base");
 
 	/* resub: meses y nivel (nivel gana) */
 	memset(&c, 0, sizeof(c));

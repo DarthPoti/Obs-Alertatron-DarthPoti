@@ -33,7 +33,7 @@ extern char **environ;
 #define SCOPES                                                                                          \
 	"moderator:read:followers channel:read:subscriptions bits:read channel:read:redemptions "        \
 	"channel:read:hype_train channel:read:charity moderator:read:shoutouts channel:read:polls "     \
-	"channel:read:predictions channel:read:goals channel:read:ads"
+	"channel:read:predictions channel:read:goals channel:read:ads user:read:chat"
 #define ID_URL "https://id.twitch.tv/oauth2"
 #define HELIX "https://api.twitch.tv/helix"
 

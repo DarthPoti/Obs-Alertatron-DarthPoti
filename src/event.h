@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#define ALT_TIER_PRIME 4
+
 enum alt_platform { ALT_TWITCH, ALT_KICK, ALT_YOUTUBE, ALT_TIKTOK };
 
 /* Tipos de evento (se ampliaran con todos los de cada plataforma) */
@@ -40,7 +42,7 @@ struct alt_event {
 	char message[512];  /* mensaje del usuario, si lo hay */
 	int64_t amount;     /* bits, espectadores, subs regaladas, centimos... */
 	int months;         /* meses acumulados (resub) */
-	int tier;           /* 1, 2, 3 (subs) */
+	int tier;           /* 1, 2, 3 (subs); ALT_TIER_PRIME = sub con Prime */
 	int force_var;      /* pruebas: 1..N fuerza esa variacion; 0 = normal */
 	bool replay;        /* repetida desde el historial: no cuenta en metas */
 	uint64_t time_ns;

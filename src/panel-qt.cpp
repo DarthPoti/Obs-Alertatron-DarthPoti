@@ -81,6 +81,30 @@ const char *kSheet =
 	"QLabel#ok{background:#10241a;border:1px solid #3fae6a;border-radius:8px;padding:10px;}"
 	"QFrame#banner{background:#2a1c10;border:1px solid #e0a050;border-radius:8px;}";
 
+/* Valor de la condicion: en "nivel de sub" el 4 se ve como Prime */
+class ValueSpin : public QSpinBox {
+public:
+	using QSpinBox::QSpinBox;
+	bool tier = false;
+
+protected:
+	QString textFromValue(int v) const override
+	{
+		return tier && v == ALT_TIER_PRIME ? QString("Prime") : QSpinBox::textFromValue(v);
+	}
+	int valueFromText(const QString &t) const override
+	{
+		return tier && t.trimmed().compare("Prime", Qt::CaseInsensitive) == 0 ? ALT_TIER_PRIME
+											: QSpinBox::valueFromText(t);
+	}
+	QValidator::State validate(QString &t, int &pos) const override
+	{
+		if (tier && QString("Prime").startsWith(t.trimmed(), Qt::CaseInsensitive) && !t.trimmed().isEmpty())
+			return t.trimmed().length() == 5 ? QValidator::Acceptable : QValidator::Intermediate;
+		return QSpinBox::validate(t, pos);
+	}
+};
+
 /* ---------- vista previa (dibujo aproximado de la plantilla) ---------- */
 
 class Preview : public QWidget {
@@ -146,7 +170,7 @@ QString sample(QString s, qlonglong amount = 500, int tier = 1, int months = 12)
 {
 	s.replace("{usuario}", "DarthPoti");
 	s.replace("{cantidad}", QString::number(amount));
-	s.replace("{nivel}", QString::number(tier));
+	s.replace("{nivel}", tier == ALT_TIER_PRIME ? QString("Prime") : QString::number(tier));
 	s.replace("{meses}", QString::number(months));
 	s.replace("{mensaje}", T("Prueba.Mensaje"));
 	s.replace("{detalle}", T("Prueba.Detalle"));
@@ -356,7 +380,7 @@ public:
 		auto *ch = new QHBoxLayout(cond_box_);
 		ch->setContentsMargins(0, 0, 0, 0);
 		cond_ = new QComboBox(cond_box_);
-		value_ = new QSpinBox(cond_box_);
+		value_ = new ValueSpin(cond_box_);
 		value_->setRange(0, 100000000);
 		ch->addWidget(cond_, 1);
 		ch->addWidget(value_);
@@ -549,6 +573,8 @@ private:
 		QString c = T(cond_key(v.cond));
 		if (v.cond == ALT_VC_RANDOM)
 			return T("Panel.VariacionN").arg(slot + 1) + " · " + c + " " + QString::number((qlonglong)v.value) + " %";
+		if (v.cond == ALT_VC_TIER && v.value == ALT_TIER_PRIME)
+			return T("Panel.VariacionN").arg(slot + 1) + " · " + c + " Prime";
 		return T("Panel.VariacionN").arg(slot + 1) + " · " + c + " " + QString::number((qlonglong)v.value);
 	}
 
@@ -633,11 +659,12 @@ private:
 		int c = cond_->currentData().toInt();
 		bool was = loading_;
 		loading_ = true;
+		value_->tier = c == ALT_VC_TIER;
 		if (c == ALT_VC_RANDOM) {
 			value_->setRange(1, 100);
 			value_->setSuffix(" %");
 		} else if (c == ALT_VC_TIER) {
-			value_->setRange(1, 3);
+			value_->setRange(1, ALT_TIER_PRIME);
 			value_->setSuffix("");
 		} else {
 			value_->setRange(c == ALT_VC_MONTHS ? 1 : 0, 100000000);
@@ -854,7 +881,7 @@ private:
 	QPushButton *vdel_ = nullptr;
 	QWidget *cond_box_ = nullptr;
 	QLabel *cond_label_ = nullptr, *min_label_ = nullptr;
-	QSpinBox *value_ = nullptr;
+	ValueSpin *value_ = nullptr;
 	QComboBox *tpl_ = nullptr, *char_ = nullptr;
 	QLineEdit *title_ = nullptr, *text_ = nullptr, *image_ = nullptr, *sound_ = nullptr;
 	QSlider *volume_ = nullptr;
