@@ -933,13 +933,7 @@ public:
 		connect(&timer_, &QTimer::timeout, this, [this] { tick(); });
 		timer_.start();
 		tick();
-		/* la primera vez se ve (OBS crea los paneles nuevos ocultos);
-		 * luego OBS recuerda si lo quitas o donde lo acoplas */
-		if (A->dock_first_time())
-			QTimer::singleShot(1500, this, [this] {
-				if (QWidget *d = parentWidget())
-					d->show();
-			});
+		/* oculto de serie (decision suya): se activa en Paneles › Alertatron */
 	}
 
 private:

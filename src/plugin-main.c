@@ -7,6 +7,7 @@
 #include <obs-module.h>
 #include <stdlib.h>
 #include <obs-frontend-api.h>
+#include <util/platform.h>
 #include "alerts.h"
 #include "eventsub.h"
 #include "version.h"
@@ -46,6 +47,32 @@ static void test_open(enum obs_frontend_event ev, void *data)
 		open_panel(data);
 }
 
+/* La ventana del panel se abre sola la primera vez (la guia sale encima).
+ * El panel acoplable queda oculto: se activa en Paneles › Alertatron. */
+static void first_open(enum obs_frontend_event ev, void *data)
+{
+	if (ev != OBS_FRONTEND_EVENT_FINISHED_LOADING)
+		return;
+	char *p = obs_module_config_path("estado.json");
+	if (!p)
+		return;
+	obs_data_t *st = obs_data_create_from_json_file_safe(p, "bak");
+	if (!st)
+		st = obs_data_create();
+	if (!obs_data_get_bool(st, "panel_abierto")) {
+		obs_data_set_bool(st, "panel_abierto", true);
+		char *dir = obs_module_config_path("");
+		if (dir) {
+			os_mkdirs(dir);
+			bfree(dir);
+		}
+		obs_data_save_json_safe(st, p, "tmp", "bak");
+		open_panel(data);
+	}
+	obs_data_release(st);
+	bfree(p);
+}
+
 bool obs_module_load(void)
 {
 	alt_pin_module();
@@ -74,6 +101,8 @@ void obs_module_post_load(void)
 	alt_apply_enabled();
 	alt_menu_add(obs_module_text("Menu.Panel"), obs_module_text("Menu.PanelPlano"), -1, open_panel, NULL);
 	alt_qt_dock_add();
+	if (!getenv("ALERTATRON_ABRIR_PANEL"))
+		obs_frontend_add_event_callback(first_open, NULL);
 	alertatron_guide_init();
 	alertatron_updater_init();
 	/* pruebas automaticas: abre el panel al arrancar */
@@ -83,6 +112,7 @@ void obs_module_post_load(void)
 
 void obs_module_unload(void)
 {
+	obs_frontend_remove_event_callback(first_open, NULL);
 	alertatron_guide_shutdown();
 	alt_menu_shutdown();
 	alertatron_updater_shutdown();
