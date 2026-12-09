@@ -36,7 +36,7 @@ else
   QTDEF="-DCT_NO_QT"
 fi
 for f in "$ROOT"/src/*.c; do
-  clang $ARCH -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-missing-braces $QTDEF \
+  clang $ARCH -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-missing-braces $QTDEF -DALERTATRON_VERSION="\"$VERSION\"" \
     -I"$OUT/shim" -I"$OBS_SRC/libobs" -I"$OBS_SRC/UI/obs-frontend-api" \
     -c "$f" -o "$OUT/obj/$(basename "${f%.c}").o"
 done

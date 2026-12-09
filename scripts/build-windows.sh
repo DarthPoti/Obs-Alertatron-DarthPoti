@@ -23,7 +23,7 @@ cat > "$OUT/shim/obsconfig.h" <<'H'
 #define OBS_BETA 0
 H
 
-CFLAGS="-O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-missing-braces -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0601 \
+CFLAGS="-O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-missing-braces -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0601 -DALERTATRON_VERSION=\"$VERSION\" \
  -I$OUT/shim -I$OBS_LIBOBS -I$OBS_FRONTEND"
 for f in "$ROOT"/src/*.c; do
   $CC $CFLAGS -c "$f" -o "$OBJ/$(basename "${f%.c}").o"
