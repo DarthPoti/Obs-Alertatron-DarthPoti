@@ -1,16 +1,19 @@
 /*
  * Alertatron by DarthPoti - alertas nativas multiplataforma para OBS
- * (gama Tron). Fase 0: prueba de concepto.
+ * (gama Tron).
  * Copyright (C) 2026 DarthPoti
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include <obs-module.h>
+#include <stdlib.h>
+#include <obs-frontend-api.h>
 #include <curl/curl.h>
 #include "alerts.h"
 #include "eventsub.h"
 #include "version.h"
 #include "config.h"
 #include "twitch.h"
+#include "qtbridge.h"
 
 
 OBS_DECLARE_MODULE()
@@ -29,8 +32,22 @@ const char *obs_module_description(void)
 	return "Alertatron by DarthPoti: alertas nativas de Twitch, Kick, YouTube y TikTok";
 }
 
+static void open_panel(void *data)
+{
+	(void)data;
+	if (!alt_qt_panel_show())
+		blog(LOG_WARNING, "[Alertatron] el panel no esta disponible (falta la parte Qt)");
+}
+
+static void test_open(enum obs_frontend_event ev, void *data)
+{
+	if (ev == OBS_FRONTEND_EVENT_FINISHED_LOADING)
+		open_panel(data);
+}
+
 bool obs_module_load(void)
 {
+	alt_pin_module();
 	alt_alerts_init();
 	alt_config_load();
 	obs_register_source(&alertatron_source_info);
@@ -54,10 +71,15 @@ void obs_module_post_load(void)
 {
 	alt_twitch_init();
 	alt_apply_enabled();
+	alt_menu_add(obs_module_text("Menu.Panel"), obs_module_text("Menu.PanelPlano"), -1, open_panel, NULL);
+	/* pruebas automaticas: abre el panel al arrancar */
+	if (getenv("ALERTATRON_ABRIR_PANEL"))
+		obs_frontend_add_event_callback(test_open, NULL);
 }
 
 void obs_module_unload(void)
 {
+	alt_menu_shutdown();
 	alt_twitch_shutdown();
 	alt_eventsub_stop();
 	alt_alerts_shutdown();

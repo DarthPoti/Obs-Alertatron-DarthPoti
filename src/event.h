@@ -41,8 +41,10 @@ struct alt_event {
 	int64_t amount;     /* bits, espectadores, subs regaladas, centimos... */
 	int months;         /* meses acumulados (resub) */
 	int tier;           /* 1, 2, 3 (subs) */
+	int force_var;      /* pruebas: 1..N fuerza esa variacion; 0 = normal */
 	bool replay;        /* repetida desde el historial: no cuenta en metas */
 	uint64_t time_ns;
+	char clock[16];     /* hora local al llegar, "21:04:33" */
 };
 
 const char *alt_kind_name(enum alt_kind k);

@@ -1,0 +1,889 @@
+/*
+ * Alertatron by DarthPoti - panel de alertas (Qt)
+ * Copyright (C) 2026 DarthPoti
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Un solo panel para todo: una pestana por plataforma con la lista de
+ * eventos (casillas), el disenador de cada alerta con vista previa y Probar,
+ * mas General (pausar, saltar, fuente) e Historial (Repetir). Solo habla con
+ * el nucleo por struct alt_core_api (ver ui-api.h).
+ */
+#include "ui-api.h"
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <QDoubleSpinBox>
+#include <QFileDialog>
+#include <QFrame>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QPainter>
+#include <QPointer>
+#include <QPushButton>
+#include <QSlider>
+#include <QSpinBox>
+#include <QSplitter>
+#include <QStyle>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <cstring>
+#include <cstdio>
+
+namespace {
+
+const alt_core_api *A = nullptr;
+
+QString u8(const char *s)
+{
+	return QString::fromUtf8(s ? s : "");
+}
+
+QString T(const char *key)
+{
+	return u8(A->text(key));
+}
+
+void copy_to(char *dst, size_t n, const QString &s)
+{
+	QByteArray b = s.toUtf8();
+	std::snprintf(dst, n, "%s", b.constData());
+}
+
+const char *kSheet =
+	"QDialog{background:#0d1117;color:#e6edf3;}"
+	"QLabel{color:#e6edf3;}"
+	"QLabel#hint{color:#7d8896;}"
+	"QLabel#warn{color:#e0a050;}"
+	"QTabWidget::pane{border:1px solid #263041;border-radius:8px;top:-1px;}"
+	"QTabBar::tab{background:#11161d;color:#b6c2cf;padding:8px 18px;border:1px solid #263041;"
+	"border-bottom:none;border-top-left-radius:6px;border-top-right-radius:6px;margin-right:2px;}"
+	"QTabBar::tab:selected{background:#1b2533;color:#ffffff;border-color:#4f80d1;}"
+	"QListWidget,QTableWidget,QLineEdit,QComboBox,QSpinBox,QDoubleSpinBox{background:#11161d;"
+	"color:#e6edf3;border:1px solid #263041;border-radius:6px;padding:4px;}"
+	"QListWidget::item:selected{background:#1f3a66;}"
+	"QHeaderView::section{background:#11161d;color:#7d8896;border:none;padding:6px;}"
+	"QPushButton{background:#1b2533;color:#e6edf3;border:1px solid #33435a;border-radius:6px;padding:6px 14px;}"
+	"QPushButton:hover{border-color:#4f80d1;}"
+	"QPushButton#primary{background:#1f3a66;border-color:#4f80d1;font-weight:bold;}"
+	"QPushButton#danger{border-color:#c43b3b;}"
+	"QPushButton:checked{background:#c43b3b;border-color:#e05a68;}"
+	"QFrame#banner{background:#2a1c10;border:1px solid #e0a050;border-radius:8px;}";
+
+/* ---------- vista previa (dibujo aproximado de la plantilla) ---------- */
+
+class Preview : public QWidget {
+public:
+	explicit Preview(QWidget *p) : QWidget(p) { setMinimumSize(300, 170); }
+	void set(const QString &title, const QString &text, const QString &image)
+	{
+		title_ = title;
+		text_ = text;
+		image_ = image;
+		update();
+	}
+
+protected:
+	void paintEvent(QPaintEvent *) override
+	{
+		QPainter g(this);
+		g.setRenderHint(QPainter::Antialiasing);
+		g.fillRect(rect(), QColor(0x1a, 0x1f, 0x27));
+		for (int y = 0; y < height(); y += 20)
+			for (int x = (y / 20) % 2 * 20; x < width(); x += 40)
+				g.fillRect(x, y, 20, 20, QColor(0x22, 0x28, 0x31));
+		const int pw = width() - 40, ph = 96;
+		const int x = 20, y = height() - ph - 24;
+		if (!image_.isEmpty()) {
+			QPixmap px(image_);
+			if (!px.isNull())
+				g.drawPixmap(QRect(width() / 2 - 40, y - 86, 80, 80), px.scaled(80, 80, Qt::KeepAspectRatio));
+		}
+		QColor blue(0x4f, 0x80, 0xd1), red(0xc4, 0x3b, 0x3b);
+		g.fillRect(x, y, pw, ph, QColor(0x11, 0x16, 0x1d, 230));
+		g.fillRect(x, y, pw, 2, blue);
+		g.fillRect(x, y + ph - 2, pw, 2, blue);
+		g.fillRect(x, y, 5, ph, red);
+		g.setPen(QPen(blue, 2));
+		const int L = 12, o = 5;
+		g.drawLine(x - o, y - o, x - o + L, y - o);
+		g.drawLine(x - o, y - o, x - o, y - o + L);
+		g.drawLine(x + pw + o, y - o, x + pw + o - L, y - o);
+		g.drawLine(x + pw + o, y - o, x + pw + o, y - o + L);
+		g.drawLine(x - o, y + ph + o, x - o + L, y + ph + o);
+		g.drawLine(x - o, y + ph + o, x - o, y + ph + o - L);
+		g.drawLine(x + pw + o, y + ph + o, x + pw + o - L, y + ph + o);
+		g.drawLine(x + pw + o, y + ph + o, x + pw + o, y + ph + o - L);
+		QFont f = font();
+		f.setBold(true);
+		f.setPointSizeF(9);
+		g.setFont(f);
+		g.setPen(QColor(0x50, 0xa0, 0xe0));
+		g.drawText(QRect(x + 18, y + 10, pw - 24, 20), Qt::AlignLeft, "> " + title_);
+		f.setPointSizeF(17);
+		g.setFont(f);
+		g.setPen(Qt::white);
+		g.drawText(QRect(x + 18, y + 34, pw - 24, 40), Qt::AlignLeft | Qt::AlignVCenter,
+			   g.fontMetrics().elidedText(text_, Qt::ElideRight, pw - 30));
+	}
+
+private:
+	QString title_, text_, image_;
+};
+
+QString sample(QString s, qlonglong amount = 500, int tier = 1, int months = 12)
+{
+	s.replace("{usuario}", "DarthPoti");
+	s.replace("{cantidad}", QString::number(amount));
+	s.replace("{nivel}", QString::number(tier));
+	s.replace("{meses}", QString::number(months));
+	s.replace("{mensaje}", T("Prueba.Mensaje"));
+	s.replace("{detalle}", T("Prueba.Detalle"));
+	return s;
+}
+
+/* ---------- pestana de una plataforma ---------- */
+
+/* Disenador: se edita el diseno base o una variacion (cada una con su
+ * diseno completo y su condicion, como en StreamElements). */
+class PlatformTab : public QWidget {
+public:
+	PlatformTab(int platform, QWidget *parent) : QWidget(parent), p_(platform)
+	{
+		auto *v = new QVBoxLayout(this);
+		auto *acc = new QHBoxLayout();
+		status_ = new QLabel(this);
+		status_->setWordWrap(true);
+		status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+		login_ = new QPushButton(T("Panel.Conectar"), this);
+		login_->setObjectName("primary");
+		logout_ = new QPushButton(T("Panel.Desconectar"), this);
+		acc->addWidget(status_, 1);
+		acc->addWidget(login_);
+		acc->addWidget(logout_);
+		v->addLayout(acc);
+		connect(login_, &QPushButton::clicked, this, [this] { A->account_login(p_); });
+		connect(logout_, &QPushButton::clicked, this, [this] { A->account_logout(p_); });
+
+		for (int k = 0; k < 64; k++) {
+			char lab[128];
+			if (!A->kind_supported(p_, k))
+				continue;
+			A->kind_label(k, lab, sizeof(lab));
+			kinds_.push_back(k);
+			labels_.push_back(u8(lab));
+		}
+		if (kinds_.isEmpty()) {
+			auto *soon = new QLabel(p_ == 3 ? T("Panel.TikTokAviso") : T("Panel.ProximamenteLargo"), this);
+			soon->setWordWrap(true);
+			soon->setObjectName("hint");
+			v->addWidget(soon);
+			v->addStretch(1);
+			login_->setEnabled(false);
+			logout_->setEnabled(false);
+			return;
+		}
+
+		auto *split = new QSplitter(this);
+		v->addWidget(split, 1);
+
+		/* izquierda: eventos con casilla */
+		auto *left = new QWidget(split);
+		auto *lv = new QVBoxLayout(left);
+		lv->setContentsMargins(0, 0, 0, 0);
+		auto *lt = new QLabel(T("Panel.Eventos"), left);
+		lt->setObjectName("hint");
+		lv->addWidget(lt);
+		list_ = new QListWidget(left);
+		for (int i = 0; i < kinds_.size(); i++) {
+			auto *it = new QListWidgetItem(labels_[i], list_);
+			alt_alert_cfg c;
+			A->get_cfg(p_, kinds_[i], &c);
+			it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
+			it->setCheckState(c.enabled ? Qt::Checked : Qt::Unchecked);
+		}
+		lv->addWidget(list_, 1);
+		auto *hint = new QLabel(T("Panel.CasillasAyuda"), left);
+		hint->setObjectName("hint");
+		hint->setWordWrap(true);
+		lv->addWidget(hint);
+
+		/* centro: disenador */
+		auto *mid = new QWidget(split);
+		auto *g = new QGridLayout(mid);
+		int r = 0;
+		auto add = [&](const char *key, QWidget *w) {
+			auto *l = new QLabel(T(key), mid);
+			g->addWidget(l, r, 0);
+			g->addWidget(w, r++, 1);
+			return l;
+		};
+
+		/* que diseno se edita: base o variacion */
+		auto *dh = new QHBoxLayout();
+		design_ = new QComboBox(mid);
+		auto *vadd = new QPushButton(T("Panel.AnadirVariacion"), mid);
+		vdel_ = new QPushButton(T("Panel.QuitarVariacion"), mid);
+		vdel_->setObjectName("danger");
+		dh->addWidget(design_, 1);
+		dh->addWidget(vadd);
+		dh->addWidget(vdel_);
+		g->addWidget(new QLabel(T("Panel.Diseno"), mid), r, 0);
+		g->addLayout(dh, r++, 1);
+		auto *vh = new QLabel(T("Panel.VariacionesAyuda"), mid);
+		vh->setObjectName("hint");
+		vh->setWordWrap(true);
+		g->addWidget(vh, r++, 1);
+
+		/* condicion de la variacion */
+		cond_box_ = new QWidget(mid);
+		auto *ch = new QHBoxLayout(cond_box_);
+		ch->setContentsMargins(0, 0, 0, 0);
+		cond_ = new QComboBox(cond_box_);
+		value_ = new QSpinBox(cond_box_);
+		value_->setRange(0, 100000000);
+		ch->addWidget(cond_, 1);
+		ch->addWidget(value_);
+		cond_label_ = add("Panel.Condicion", cond_box_);
+
+		tpl_ = new QComboBox(mid);
+		for (int i = 0;; i++) {
+			char id[64], name[128];
+			if (!A->template_at(i, id, sizeof(id), name, sizeof(name)))
+				break;
+			tpl_->addItem(u8(name), u8(id));
+		}
+		add("Panel.Plantilla", tpl_);
+		title_ = new QLineEdit(mid);
+		add("Panel.Titulo", title_);
+		text_ = new QLineEdit(mid);
+		add("Panel.Texto", text_);
+		auto *vars = new QLabel(T("Panel.Variables"), mid);
+		vars->setObjectName("hint");
+		vars->setWordWrap(true);
+		g->addWidget(vars, r++, 1);
+		image_ = file_row(mid, g, r++, "Panel.Imagen", "Panel.FiltroImagen");
+		sound_ = file_row(mid, g, r++, "Panel.Sonido", "Panel.FiltroSonido");
+		volume_ = new QSlider(Qt::Horizontal, mid);
+		volume_->setRange(0, 100);
+		add("Panel.Volumen", volume_);
+		dur_ = new QDoubleSpinBox(mid);
+		dur_->setRange(2.0, 30.0);
+		dur_->setSingleStep(0.5);
+		dur_->setSuffix(" s");
+		add("Panel.Duracion", dur_);
+		min_ = new QSpinBox(mid);
+		min_->setRange(0, 100000000);
+		min_label_ = add("Panel.Minimo", min_);
+		g->setRowStretch(r, 1);
+
+		/* derecha: vista previa y botones */
+		auto *right = new QWidget(split);
+		auto *rv = new QVBoxLayout(right);
+		auto *pt = new QLabel(T("Panel.VistaPrevia"), right);
+		pt->setObjectName("hint");
+		rv->addWidget(pt);
+		preview_ = new Preview(right);
+		rv->addWidget(preview_, 1);
+		auto *test = new QPushButton(T("Panel.Probar"), right);
+		test->setObjectName("primary");
+		auto *copy = new QPushButton(T("Panel.CopiarDiseno"), right);
+		rv->addWidget(test);
+		rv->addWidget(copy);
+		connect(test, &QPushButton::clicked, this, [this] {
+			save_now();
+			if (cur_ >= 0)
+				A->test_alert(p_, kinds_[cur_], sel_ < 0 ? 0 : sel_ + 1);
+		});
+		connect(copy, &QPushButton::clicked, this, [this, copy] { copy_menu(copy); });
+
+		left->setMinimumWidth(250);
+		split->setStretchFactor(0, 2);
+		split->setStretchFactor(1, 4);
+		split->setStretchFactor(2, 3);
+
+		save_timer_.setSingleShot(true);
+		save_timer_.setInterval(400);
+		connect(&save_timer_, &QTimer::timeout, this, [this] { save_now(); });
+
+		connect(list_, &QListWidget::currentRowChanged, this, [this](int row) {
+			save_now();
+			load(row);
+		});
+		connect(list_, &QListWidget::itemChanged, this, [this](QListWidgetItem *it) {
+			int row = list_->row(it);
+			if (row < 0 || loading_)
+				return;
+			if (row == cur_) {
+				cfg_.enabled = it->checkState() == Qt::Checked;
+				A->set_cfg(p_, kinds_[row], &cfg_);
+				return;
+			}
+			alt_alert_cfg c;
+			A->get_cfg(p_, kinds_[row], &c);
+			c.enabled = it->checkState() == Qt::Checked;
+			A->set_cfg(p_, kinds_[row], &c);
+		});
+		connect(design_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int i) {
+			if (loading_)
+				return;
+			store_editor();
+			sel_ = design_->itemData(i).toInt();
+			show_design();
+		});
+		connect(vadd, &QPushButton::clicked, this, [this] { add_variation(); });
+		connect(vdel_, &QPushButton::clicked, this, [this] { remove_variation(); });
+		connect(cond_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] {
+			cond_changed();
+			changed();
+		});
+		connect(value_, QOverload<int>::of(&QSpinBox::valueChanged), this, [this] {
+			rename_designs();
+			update_preview();
+			changed();
+		});
+		for (QLineEdit *e : {title_, text_})
+			connect(e, &QLineEdit::textChanged, this, [this] { changed(); });
+		connect(tpl_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] { changed(); });
+		connect(volume_, &QSlider::valueChanged, this, [this] { changed(); });
+		connect(dur_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this] { changed(); });
+		connect(min_, QOverload<int>::of(&QSpinBox::valueChanged), this, [this] { changed(); });
+		list_->setCurrentRow(0);
+		/* pruebas automaticas: evento y diseno iniciales */
+		if (qEnvironmentVariableIsSet("ALERTATRON_EVENTO"))
+			list_->setCurrentRow(qEnvironmentVariableIntValue("ALERTATRON_EVENTO"));
+		if (qEnvironmentVariableIsSet("ALERTATRON_DISENO"))
+			design_->setCurrentIndex(qEnvironmentVariableIntValue("ALERTATRON_DISENO"));
+	}
+
+	void refresh_status()
+	{
+		char buf[512];
+		bool warn = A->account_status(p_, buf, sizeof(buf));
+		status_->setText(u8(buf));
+		status_->setObjectName(warn ? "warn" : "");
+		status_->style()->unpolish(status_);
+		status_->style()->polish(status_);
+		bool con = A->account_connected(p_);
+		if (!kinds_.isEmpty()) {
+			login_->setVisible(!con);
+			logout_->setVisible(con);
+		}
+	}
+
+private:
+	static const char *cond_key(int c)
+	{
+		static const char *k[] = {"Panel.CondMinimo", "Panel.CondExacta", "Panel.CondAzar", "Panel.CondNivel",
+					  "Panel.CondMeses"};
+		return c >= 0 && c < ALT_VC_COUNT ? k[c] : k[0];
+	}
+
+	QLineEdit *file_row(QWidget *parent, QGridLayout *g, int row, const char *label, const char *filter)
+	{
+		g->addWidget(new QLabel(T(label), parent), row, 0);
+		auto *h = new QHBoxLayout();
+		auto *e = new QLineEdit(parent);
+		e->setReadOnly(true);
+		e->setPlaceholderText(T("Panel.DeLaPlantilla"));
+		auto *pick = new QPushButton(T("Panel.Elegir"), parent);
+		auto *clear = new QPushButton(T("Panel.Quitar"), parent);
+		h->addWidget(e, 1);
+		h->addWidget(pick);
+		h->addWidget(clear);
+		g->addLayout(h, row, 1);
+		QString f = T(filter);
+		connect(pick, &QPushButton::clicked, this, [this, e, f] {
+			QString path = QFileDialog::getOpenFileName(this, T("Panel.Elegir"), QString(), f);
+			if (path.isEmpty())
+				return;
+			char out[512];
+			QByteArray b = path.toUtf8();
+			/* se copia a la carpeta de Alertatron: no se pierde si mueves el original */
+			if (A->import_file(b.constData(), out, sizeof(out)))
+				e->setText(u8(out));
+			changed();
+		});
+		connect(clear, &QPushButton::clicked, this, [this, e] {
+			e->clear();
+			changed();
+		});
+		return e;
+	}
+
+	alt_look *edited() { return sel_ < 0 ? &cfg_.look : &cfg_.var[sel_].look; }
+
+	QString design_name(int slot) const
+	{
+		const alt_variation &v = cfg_.var[slot];
+		QString c = T(cond_key(v.cond));
+		if (v.cond == ALT_VC_RANDOM)
+			return T("Panel.VariacionN").arg(slot + 1) + " · " + c + " " + QString::number((qlonglong)v.value) + " %";
+		return T("Panel.VariacionN").arg(slot + 1) + " · " + c + " " + QString::number((qlonglong)v.value);
+	}
+
+	void rename_designs()
+	{
+		if (loading_ || sel_ < 0)
+			return;
+		cfg_.var[sel_].cond = cond_->currentData().toInt();
+		cfg_.var[sel_].value = value_->value();
+		int i = design_->findData(sel_);
+		if (i >= 0)
+			design_->setItemText(i, design_name(sel_));
+	}
+
+	void load(int row)
+	{
+		cur_ = row;
+		if (row < 0)
+			return;
+		A->get_cfg(p_, kinds_[row], &cfg_);
+		sel_ = -1;
+		fill_designs();
+		show_design();
+	}
+
+	void fill_designs()
+	{
+		loading_ = true;
+		design_->clear();
+		design_->addItem(T("Panel.DisenoBase"), -1);
+		for (int i = 0; i < ALT_MAX_VARIATIONS; i++)
+			if (cfg_.var[i].used)
+				design_->addItem(design_name(i), i);
+		int idx = design_->findData(sel_);
+		design_->setCurrentIndex(idx < 0 ? 0 : idx);
+		if (idx < 0)
+			sel_ = -1;
+		loading_ = false;
+	}
+
+	/* rellena el formulario con el diseno elegido */
+	void show_design()
+	{
+		loading_ = true;
+		const int k = kinds_[cur_];
+		const alt_look &l = *edited();
+		int ti = tpl_->findData(u8(l.tpl));
+		tpl_->setCurrentIndex(ti < 0 ? 0 : ti);
+		title_->setText(u8(l.title));
+		text_->setText(u8(l.text));
+		image_->setText(u8(l.image));
+		sound_->setText(u8(l.sound));
+		volume_->setValue(l.volume);
+		dur_->setValue(l.duration_ms / 1000.0);
+		min_->setValue((int)cfg_.min_amount);
+		bool amount = A->var_cond_supported(k, ALT_VC_MIN_AMOUNT);
+		min_->setVisible(sel_ < 0 && amount);
+		min_label_->setVisible(sel_ < 0 && amount);
+		cond_box_->setVisible(sel_ >= 0);
+		cond_label_->setVisible(sel_ >= 0);
+		vdel_->setEnabled(sel_ >= 0);
+		cond_->clear();
+		if (sel_ >= 0) {
+			for (int c = 0; c < ALT_VC_COUNT; c++)
+				if (A->var_cond_supported(k, c))
+					cond_->addItem(T(cond_key(c)), c);
+			int ci = cond_->findData(cfg_.var[sel_].cond);
+			cond_->setCurrentIndex(ci < 0 ? 0 : ci);
+			value_->setValue((int)cfg_.var[sel_].value);
+		}
+		loading_ = false;
+		cond_changed();
+		update_preview();
+	}
+
+	void cond_changed()
+	{
+		if (sel_ < 0)
+			return;
+		int c = cond_->currentData().toInt();
+		bool was = loading_;
+		loading_ = true;
+		if (c == ALT_VC_RANDOM) {
+			value_->setRange(1, 100);
+			value_->setSuffix(" %");
+		} else if (c == ALT_VC_TIER) {
+			value_->setRange(1, 3);
+			value_->setSuffix("");
+		} else {
+			value_->setRange(c == ALT_VC_MONTHS ? 1 : 0, 100000000);
+			value_->setSuffix("");
+		}
+		loading_ = was;
+		rename_designs();
+	}
+
+	/* guarda el formulario en cfg_ (sin escribir aun en el nucleo) */
+	void store_editor()
+	{
+		if (cur_ < 0)
+			return;
+		alt_look &l = *edited();
+		copy_to(l.tpl, sizeof(l.tpl), tpl_->currentData().toString());
+		copy_to(l.title, sizeof(l.title), title_->text());
+		copy_to(l.text, sizeof(l.text), text_->text());
+		copy_to(l.image, sizeof(l.image), image_->text());
+		copy_to(l.sound, sizeof(l.sound), sound_->text());
+		l.volume = volume_->value();
+		l.duration_ms = (int)(dur_->value() * 1000.0);
+		if (sel_ < 0) {
+			cfg_.min_amount = min_->value();
+		} else {
+			cfg_.var[sel_].cond = cond_->currentData().toInt();
+			cfg_.var[sel_].value = value_->value();
+		}
+	}
+
+	void add_variation()
+	{
+		if (cur_ < 0)
+			return;
+		store_editor();
+		int slot = -1;
+		for (int i = 0; i < ALT_MAX_VARIATIONS; i++)
+			if (!cfg_.var[i].used) {
+				slot = i;
+				break;
+			}
+		if (slot < 0)
+			return;
+		const int k = kinds_[cur_];
+		alt_variation &v = cfg_.var[slot];
+		v.used = true;
+		v.look = cfg_.look; /* parte del diseno base */
+		if (A->var_cond_supported(k, ALT_VC_MIN_AMOUNT)) {
+			v.cond = ALT_VC_MIN_AMOUNT;
+			v.value = k == 3 ? 5 : 1000;
+		} else if (A->var_cond_supported(k, ALT_VC_MONTHS)) {
+			v.cond = ALT_VC_MONTHS;
+			v.value = 12;
+		} else if (A->var_cond_supported(k, ALT_VC_TIER)) {
+			v.cond = ALT_VC_TIER;
+			v.value = 3;
+		} else {
+			v.cond = ALT_VC_RANDOM;
+			v.value = 10;
+		}
+		sel_ = slot;
+		fill_designs();
+		show_design();
+		save_now();
+	}
+
+	void remove_variation()
+	{
+		if (sel_ < 0)
+			return;
+		cfg_.var[sel_].used = false;
+		sel_ = -1;
+		fill_designs();
+		show_design();
+		save_now(false);
+	}
+
+	void changed()
+	{
+		if (loading_)
+			return;
+		update_preview();
+		save_timer_.start();
+	}
+
+	/* la vista previa usa datos que cumplen la condicion de la variacion */
+	void update_preview()
+	{
+		qlonglong amount = 500;
+		int tier = 1, months = 12;
+		if (sel_ >= 0) {
+			int c = cond_->currentData().toInt();
+			if (c == ALT_VC_MIN_AMOUNT || c == ALT_VC_EXACT)
+				amount = value_->value();
+			else if (c == ALT_VC_TIER)
+				tier = value_->value();
+			else if (c == ALT_VC_MONTHS)
+				months = value_->value();
+		}
+		preview_->set(sample(title_->text(), amount, tier, months), sample(text_->text(), amount, tier, months),
+			      image_->text());
+	}
+
+	void save_now(bool from_editor = true)
+	{
+		save_timer_.stop();
+		if (cur_ < 0 || loading_)
+			return;
+		if (from_editor)
+			store_editor();
+		A->set_cfg(p_, kinds_[cur_], &cfg_);
+	}
+
+	void copy_menu(QWidget *anchor)
+	{
+		if (cur_ < 0)
+			return;
+		save_now();
+		QMenu m(this);
+		m.addAction(T("Panel.CopiarATodos"), this, [this] {
+			for (int i = 0; i < kinds_.size(); i++)
+				copy_look(i);
+		});
+		m.addSeparator();
+		for (int i = 0; i < kinds_.size(); i++)
+			if (i != cur_)
+				m.addAction(labels_[i], this, [this, i] { copy_look(i); });
+		m.exec(anchor->mapToGlobal(QPoint(0, anchor->height())));
+	}
+
+	/* Copia el aspecto (plantilla, imagen, sonido, volumen, duracion; no los
+	 * textos, que son de cada evento) y las variaciones que el otro evento
+	 * admita, con sus disenos. */
+	void copy_look(int i)
+	{
+		if (i == cur_)
+			return;
+		alt_alert_cfg dst;
+		A->get_cfg(p_, kinds_[i], &dst);
+		auto take = [](alt_look &d, const alt_look &s) {
+			std::memcpy(d.tpl, s.tpl, sizeof(d.tpl));
+			std::memcpy(d.image, s.image, sizeof(d.image));
+			std::memcpy(d.sound, s.sound, sizeof(d.sound));
+			d.volume = s.volume;
+			d.duration_ms = s.duration_ms;
+		};
+		take(dst.look, cfg_.look);
+		for (int v = 0; v < ALT_MAX_VARIATIONS; v++) {
+			const alt_variation &sv = cfg_.var[v];
+			alt_variation &dv = dst.var[v];
+			if (!sv.used || !A->var_cond_supported(kinds_[i], sv.cond)) {
+				dv.used = false;
+				continue;
+			}
+			alt_look keep = dv.used ? dv.look : dst.look;
+			dv = sv;
+			dv.look = keep;
+			take(dv.look, sv.look);
+		}
+		A->set_cfg(p_, kinds_[i], &dst);
+	}
+
+	int p_;
+	int cur_ = -1;
+	int sel_ = -1; /* -1 = diseno base; 0..N-1 = hueco de la variacion */
+	bool loading_ = false;
+	alt_alert_cfg cfg_{};
+	QVector<int> kinds_;
+	QStringList labels_;
+	QLabel *status_;
+	QPushButton *login_, *logout_;
+	QListWidget *list_ = nullptr;
+	QComboBox *design_ = nullptr, *cond_ = nullptr;
+	QPushButton *vdel_ = nullptr;
+	QWidget *cond_box_ = nullptr;
+	QLabel *cond_label_ = nullptr, *min_label_ = nullptr;
+	QSpinBox *value_ = nullptr;
+	QComboBox *tpl_ = nullptr;
+	QLineEdit *title_ = nullptr, *text_ = nullptr, *image_ = nullptr, *sound_ = nullptr;
+	QSlider *volume_ = nullptr;
+	QDoubleSpinBox *dur_ = nullptr;
+	QSpinBox *min_ = nullptr;
+	Preview *preview_ = nullptr;
+	QTimer save_timer_;
+};
+
+/* ---------- ventana ---------- */
+
+class Panel : public QDialog {
+public:
+	explicit Panel(QWidget *parent) : QDialog(parent)
+	{
+		setWindowTitle(T("Panel.TituloVentana"));
+		setStyleSheet(kSheet);
+		resize(1180, 720);
+		auto *v = new QVBoxLayout(this);
+
+		banner_ = new QFrame(this);
+		banner_->setObjectName("banner");
+		auto *bh = new QHBoxLayout(banner_);
+		auto *bl = new QLabel(T("Panel.SinFuente"), banner_);
+		bl->setWordWrap(true);
+		auto *badd = new QPushButton(T("Panel.AnadirFuente"), banner_);
+		badd->setObjectName("primary");
+		bh->addWidget(bl, 1);
+		bh->addWidget(badd);
+		v->addWidget(banner_);
+		connect(badd, &QPushButton::clicked, this, [this] {
+			A->add_source_to_current_scene();
+			tick();
+		});
+
+		tabs_ = new QTabWidget(this);
+		v->addWidget(tabs_, 1);
+
+		/* General */
+		auto *gen = new QWidget(tabs_);
+		auto *gv = new QVBoxLayout(gen);
+		auto *gl = new QLabel(T("Panel.GeneralAyuda"), gen);
+		gl->setWordWrap(true);
+		gv->addWidget(gl);
+		auto *row = new QHBoxLayout();
+		pause_ = new QPushButton(T("Panel.Pausar"), gen);
+		pause_->setCheckable(true);
+		auto *skip = new QPushButton(T("Panel.Saltar"), gen);
+		auto *add = new QPushButton(T("Panel.AnadirFuente"), gen);
+		add->setObjectName("primary");
+		row->addWidget(pause_);
+		row->addWidget(skip);
+		row->addWidget(add);
+		row->addStretch(1);
+		gv->addLayout(row);
+		queue_ = new QLabel(gen);
+		queue_->setObjectName("hint");
+		gv->addWidget(queue_);
+		gv->addStretch(1);
+		connect(pause_, &QPushButton::toggled, this, [](bool on) { A->set_paused(on); });
+		connect(skip, &QPushButton::clicked, this, [] { A->skip(); });
+		connect(add, &QPushButton::clicked, this, [this] {
+			A->add_source_to_current_scene();
+			tick();
+		});
+		tabs_->addTab(gen, T("Panel.General"));
+
+		const char *names[] = {"Twitch", "Kick", "YouTube", "TikTok"};
+		for (int p = 0; p < 4; p++) {
+			auto *t = new PlatformTab(p, tabs_);
+			plats_.push_back(t);
+			tabs_->addTab(t, names[p]);
+		}
+
+		/* Historial */
+		auto *hist = new QWidget(tabs_);
+		auto *hv = new QVBoxLayout(hist);
+		table_ = new QTableWidget(0, 5, hist);
+		table_->setHorizontalHeaderLabels(
+			{T("Panel.Hora"), T("Panel.Plataforma"), T("Panel.Evento"), T("Panel.Usuario"), T("Panel.Detalle")});
+		table_->horizontalHeader()->setStretchLastSection(true);
+		table_->verticalHeader()->hide();
+		table_->setSelectionBehavior(QAbstractItemView::SelectRows);
+		table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+		hv->addWidget(table_, 1);
+		auto *hb = new QHBoxLayout();
+		auto *rep = new QPushButton(T("Panel.Repetir"), hist);
+		rep->setObjectName("primary");
+		auto *clr = new QPushButton(T("Panel.BorrarHistorial"), hist);
+		clr->setObjectName("danger");
+		auto *hh = new QLabel(T("Panel.RepetirAyuda"), hist);
+		hh->setObjectName("hint");
+		hb->addWidget(rep);
+		hb->addWidget(clr);
+		hb->addWidget(hh, 1);
+		hv->addLayout(hb);
+		connect(rep, &QPushButton::clicked, this, [this] {
+			if (table_->currentRow() >= 0)
+				A->history_replay(table_->currentRow());
+		});
+		connect(table_, &QTableWidget::cellDoubleClicked, this, [](int r, int) { A->history_replay(r); });
+		connect(clr, &QPushButton::clicked, this, [this] {
+			A->history_clear();
+			hist_sig_.clear();
+			tick();
+		});
+		tabs_->addTab(hist, T("Panel.Historial"));
+
+		auto *foot = new QLabel(T("Panel.Pie"), this);
+		foot->setObjectName("hint");
+		v->addWidget(foot);
+
+		/* pruebas automaticas: pestana inicial */
+		if (qEnvironmentVariableIsSet("ALERTATRON_PESTANA"))
+			tabs_->setCurrentIndex(qEnvironmentVariableIntValue("ALERTATRON_PESTANA"));
+
+		timer_.setInterval(1000);
+		connect(&timer_, &QTimer::timeout, this, [this] { tick(); });
+		timer_.start();
+		tick();
+	}
+
+	void tick()
+	{
+		banner_->setVisible(A->source_count() == 0);
+		pause_->blockSignals(true);
+		pause_->setChecked(A->paused());
+		pause_->blockSignals(false);
+		queue_->setText(T("Panel.EnCola").arg(A->queued()));
+		for (auto *t : plats_)
+			t->refresh_status();
+		refresh_history();
+	}
+
+private:
+	void refresh_history()
+	{
+		int n = A->history_count();
+		alt_history_row top{};
+		bool have = n > 0 && A->history_row(0, &top);
+		QString sig = QString::number(n) + "|" + (have ? u8(top.when) + u8(top.user) + u8(top.summary) : "");
+		if (sig == hist_sig_)
+			return;
+		hist_sig_ = sig;
+		int sel = table_->currentRow();
+		table_->setRowCount(n);
+		const char *names[] = {"Twitch", "Kick", "YouTube", "TikTok"};
+		for (int i = 0; i < n; i++) {
+			alt_history_row r{};
+			if (!A->history_row(i, &r))
+				break;
+			char lab[128];
+			A->kind_label(r.kind, lab, sizeof(lab));
+			table_->setItem(i, 0, new QTableWidgetItem(u8(r.when)));
+			table_->setItem(i, 1, new QTableWidgetItem(names[r.platform & 3]));
+			table_->setItem(i, 2, new QTableWidgetItem(u8(lab)));
+			table_->setItem(i, 3, new QTableWidgetItem(u8(r.user)));
+			table_->setItem(i, 4, new QTableWidgetItem(u8(r.summary)));
+		}
+		if (sel >= 0 && sel < n)
+			table_->selectRow(sel);
+	}
+
+	QFrame *banner_;
+	QTabWidget *tabs_;
+	QPushButton *pause_;
+	QLabel *queue_;
+	QVector<PlatformTab *> plats_;
+	QTableWidget *table_;
+	QString hist_sig_;
+	QTimer timer_;
+};
+
+QPointer<Panel> g_panel;
+
+} // namespace
+
+extern "C" int alt_panel_show(int abi, void *parent, const struct alt_core_api *api)
+{
+	if (abi != ALT_UI_ABI || !api || api->abi != ALT_UI_ABI)
+		return 0;
+	A = api;
+	if (!g_panel) {
+		g_panel = new Panel(static_cast<QWidget *>(parent));
+		g_panel->setAttribute(Qt::WA_DeleteOnClose);
+	}
+	g_panel->show();
+	g_panel->raise();
+	g_panel->activateWindow();
+	return 1;
+}
+
+extern "C" void alt_panel_close(void)
+{
+	if (g_panel)
+		g_panel->close();
+}

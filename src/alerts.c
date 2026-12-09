@@ -12,6 +12,7 @@
 #include <util/platform.h>
 #include <util/bmem.h>
 #include <string.h>
+#include <time.h>
 
 #define QMAX 256
 #define HMAX 500
@@ -80,8 +81,17 @@ void alt_alerts_push(const struct alt_event *ev)
 	bool show = alt_config_resolve(ev, &look);
 	pthread_mutex_lock(&mtx);
 	if (hist && !ev->replay) {
+		struct alt_event stamped = *ev;
+		time_t now = time(NULL);
+		struct tm tmv;
+#ifdef _WIN32
+		localtime_s(&tmv, &now);
+#else
+		localtime_r(&now, &tmv);
+#endif
+		strftime(stamped.clock, sizeof(stamped.clock), "%H:%M:%S", &tmv);
 		hist_head = (hist_head + HMAX - 1) % HMAX;
-		hist[hist_head] = *ev;
+		hist[hist_head] = stamped;
 		if (hist_len < HMAX)
 			hist_len++;
 	}

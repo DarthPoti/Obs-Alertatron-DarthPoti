@@ -8,6 +8,7 @@
 #include <util/threading.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #define T_(s) obs_module_text(s)
 
@@ -131,7 +132,10 @@ void alt_config_load(void)
 				for (size_t i = 0; i < n && i < ALT_MAX_VARIATIONS; i++) {
 					obs_data_t *vd = obs_data_array_item(va, i);
 					c->var[i].used = true;
-					c->var[i].from_amount = obs_data_get_int(vd, "desde");
+					c->var[i].cond = (int)obs_data_get_int(vd, "condicion");
+					if (c->var[i].cond < 0 || c->var[i].cond >= ALT_VC_COUNT)
+						c->var[i].cond = ALT_VC_MIN_AMOUNT;
+					c->var[i].value = obs_data_get_int(vd, "desde");
 					c->var[i].look = c->look;
 					look_from(vd, &c->var[i].look);
 					obs_data_release(vd);
@@ -163,7 +167,8 @@ void alt_config_save(void)
 				if (!c->var[i].used)
 					continue;
 				obs_data_t *vd = obs_data_create();
-				obs_data_set_int(vd, "desde", c->var[i].from_amount);
+				obs_data_set_int(vd, "condicion", c->var[i].cond);
+				obs_data_set_int(vd, "desde", c->var[i].value);
 				look_to(vd, &c->var[i].look);
 				obs_data_array_push_back(va, vd);
 				obs_data_release(vd);
@@ -212,14 +217,69 @@ bool alt_config_resolve(const struct alt_event *ev, struct alt_look *out)
 	if (ev->amount < c.min_amount && !ev->replay)
 		return false;
 	*out = c.look;
-	/* la variacion con el "desde" mas alto que se alcance */
-	int64_t best = INT64_MIN;
-	for (int i = 0; i < ALT_MAX_VARIATIONS; i++)
-		if (c.var[i].used && ev->amount >= c.var[i].from_amount && c.var[i].from_amount > best) {
-			best = c.var[i].from_amount;
-			*out = c.var[i].look;
+	if (ev->force_var > 0 && ev->force_var <= ALT_MAX_VARIATIONS && c.var[ev->force_var - 1].used) {
+		*out = c.var[ev->force_var - 1].look;
+		return true;
+	}
+	int best = -1, best_rank = 0;
+	int64_t best_val = INT64_MIN;
+	for (int i = 0; i < ALT_MAX_VARIATIONS; i++) {
+		const struct alt_variation *v = &c.var[i];
+		if (!v->used || !alt_var_cond_supported(ev->kind, v->cond))
+			continue;
+		int rank = 0;
+		switch (v->cond) {
+		case ALT_VC_EXACT:
+			rank = ev->amount == v->value ? 5 : 0;
+			break;
+		case ALT_VC_TIER:
+			rank = ev->tier == v->value ? 4 : 0;
+			break;
+		case ALT_VC_MONTHS:
+			rank = ev->months >= v->value ? 3 : 0;
+			break;
+		case ALT_VC_MIN_AMOUNT:
+			rank = ev->amount >= v->value ? 2 : 0;
+			break;
+		case ALT_VC_RANDOM:
+			/* una tirada por variacion; gana la primera que salga */
+			rank = (best_rank < 1 && (rand() % 100) < v->value) ? 1 : 0;
+			break;
 		}
+		if (rank > best_rank || (rank && rank == best_rank && rank != 1 && v->value > best_val)) {
+			best = i;
+			best_rank = rank;
+			best_val = v->value;
+		}
+	}
+	if (best >= 0)
+		*out = c.var[best].look;
 	return true;
+}
+
+/* Eventos con cantidad: subs regaladas, bits, espectadores, puntos, nivel,
+ * meta, segundos de anuncio, donacion... */
+bool alt_kind_has_amount(enum alt_kind k)
+{
+	return k == ALT_SUB_GIFT || k == ALT_BITS || k == ALT_RAID || k == ALT_SHOUTOUT || k == ALT_REDEMPTION ||
+	       k == ALT_HYPE_TRAIN || k == ALT_HYPE_TRAIN_END || k == ALT_CHARITY || k == ALT_POWERUP ||
+	       k == ALT_AUTO_REWARD || k == ALT_GOAL_END || k == ALT_AD_BREAK;
+}
+
+bool alt_var_cond_supported(enum alt_kind k, int cond)
+{
+	switch (cond) {
+	case ALT_VC_RANDOM:
+		return true;
+	case ALT_VC_MIN_AMOUNT:
+	case ALT_VC_EXACT:
+		return alt_kind_has_amount(k);
+	case ALT_VC_TIER:
+		return k == ALT_SUB || k == ALT_RESUB || k == ALT_SUB_GIFT;
+	case ALT_VC_MONTHS:
+		return k == ALT_RESUB;
+	}
+	return false;
 }
 
 char *alt_format(const char *tpl, const struct alt_event *ev)
