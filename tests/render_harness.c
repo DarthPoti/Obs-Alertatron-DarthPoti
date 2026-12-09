@@ -48,6 +48,17 @@ static void save_ppm(gs_stagesurf_t *st, uint32_t w, uint32_t h, const char *pat
 }
 
 static obs_source_t *src;
+static volatile float peak;
+static void on_audio(void *p, size_t mix_idx, struct audio_data *d)
+{
+	(void)p; (void)mix_idx;
+	const float *f = (const float *)d->data[0];
+	for (uint32_t i = 0; f && i < d->frames; i++) {
+		float v = f[i] < 0 ? -f[i] : f[i];
+		if (v > peak)
+			peak = v;
+	}
+}
 static gs_texrender_t *tr;
 static gs_stagesurf_t *st;
 
@@ -102,19 +113,32 @@ int main(int argc, char **argv)
 		printf("sin video\n");
 		return 4;
 	}
+	struct obs_audio_info oai = {48000, SPEAKERS_STEREO};
+	obs_reset_audio(&oai);
 	char path[1024];
 	obs_module_t *m = NULL;
 	snprintf(path, sizeof(path), "%s/text-freetype2.so", argv[1]);
 	if (obs_open_module(&m, path, "/usr/share/obs/obs-plugins/text-freetype2") == MODULE_SUCCESS)
 		obs_init_module(m);
+	const char *more[] = {"obs-ffmpeg", "image-source"};
+	for (int i = 0; i < 2; i++) {
+		char dp[512];
+		snprintf(path, sizeof(path), "%s/%s.so", argv[1], more[i]);
+		snprintf(dp, sizeof(dp), "/usr/share/obs/obs-plugins/%s", more[i]);
+		if (obs_open_module(&m, path, dp) == MODULE_SUCCESS)
+			obs_init_module(m);
+	}
 	if (obs_open_module(&m, argv[2], argv[3]) != MODULE_SUCCESS || !obs_init_module(m)) {
 		printf("no carga alertatron\n");
 		return 5;
 	}
+	obs_post_load_modules();
 	src = obs_source_create("alertatron_alerts", "Alertatron · Alertas", NULL, NULL);
 	printf("fuente: %s (%ux%u)\n", src ? obs_source_get_name(src) : "NULA", obs_source_get_width(src),
 	       obs_source_get_height(src));
 	obs_set_output_source(0, src);
+	struct audio_convert_info aci = {48000, AUDIO_FORMAT_FLOAT_PLANAR, SPEAKERS_STEREO};
+	obs_add_raw_audio_callback(0, &aci, on_audio, NULL);
 	obs_enter_graphics();
 	tr = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 	st = gs_stagesurface_create(1920, 1080, GS_RGBA);
@@ -129,6 +153,11 @@ int main(int argc, char **argv)
 	obs_properties_t *props = obs_source_properties(src);
 	obs_property_t *btn = obs_properties_get(props, "probar");
 	obs_property_button_clicked(btn, src); /* seguidor */
+	for (int i = 0; i < 90; i++)
+		frame(1 / 60.f, NULL), os_sleep_ms(16);
+	struct sonido_q { int n; } q = {0};
+	(void)q;
+	printf("AUDIO pico en la mezcla de OBS: %.3f\n", peak);
 	/* fotogramas en momentos clave de la animacion (6 s) */
 	float marks[] = {0.12f, 0.30f, 0.55f, 0.95f, 2.5f, 5.75f};
 	double busy = 0;

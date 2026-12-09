@@ -26,6 +26,7 @@ static const struct {
 	enum alt_kind kind;
 	const char *type, *version;
 	enum cond cond;
+	const char *fallback_version; /* si Twitch no acepta la primera */
 } types[] = {
 	{ALT_FOLLOW, "channel.follow", "2", C_BROADCASTER_MOD},
 	{ALT_SUB, "channel.subscribe", "1", C_BROADCASTER},
@@ -34,9 +35,18 @@ static const struct {
 	{ALT_BITS, "channel.cheer", "1", C_BROADCASTER},
 	{ALT_RAID, "channel.raid", "1", C_TO_BROADCASTER},
 	{ALT_REDEMPTION, "channel.channel_points_custom_reward_redemption.add", "1", C_BROADCASTER},
-	{ALT_HYPE_TRAIN, "channel.hype_train.begin", "1", C_BROADCASTER},
+	{ALT_HYPE_TRAIN, "channel.hype_train.begin", "2", C_BROADCASTER, "1"},
 	{ALT_CHARITY, "channel.charity_campaign.donate", "1", C_BROADCASTER},
 	{ALT_SHOUTOUT, "channel.shoutout.receive", "1", C_BROADCASTER_MOD},
+	{ALT_POWERUP, "channel.bits.use", "1", C_BROADCASTER},
+	{ALT_AUTO_REWARD, "channel.channel_points_automatic_reward_redemption.add", "2", C_BROADCASTER, "1"},
+	{ALT_HYPE_TRAIN_END, "channel.hype_train.end", "2", C_BROADCASTER, "1"},
+	{ALT_POLL_BEGIN, "channel.poll.begin", "1", C_BROADCASTER},
+	{ALT_POLL_END, "channel.poll.end", "1", C_BROADCASTER},
+	{ALT_PREDICTION_BEGIN, "channel.prediction.begin", "1", C_BROADCASTER},
+	{ALT_PREDICTION_END, "channel.prediction.end", "1", C_BROADCASTER},
+	{ALT_GOAL_END, "channel.goal.end", "1", C_BROADCASTER},
+	{ALT_AD_BREAK, "channel.ad_break.begin", "1", C_BROADCASTER},
 };
 #define NTYPES (sizeof(types) / sizeof(types[0]))
 
@@ -111,12 +121,21 @@ static int subscribe_all(struct run *r, const char *session)
 			dstr_printf(&cond, "{\"to_broadcaster_user_id\":\"%s\"}", b);
 		else
 			dstr_printf(&cond, "{\"broadcaster_user_id\":\"%s\"}", b);
-		dstr_printf(&body,
-			    "{\"type\":\"%s\",\"version\":\"%s\",\"condition\":%s,"
-			    "\"transport\":{\"method\":\"websocket\",\"session_id\":\"%s\"}}",
-			    types[i].type, types[i].version, cond.array, session);
 		long st = 0;
-		char *resp = alt_http("POST", url.array, hdr.array, body.array, &st);
+		char *resp = NULL;
+		for (int v = 0; v < 2; v++) {
+			const char *ver = v == 0 ? types[i].version : types[i].fallback_version;
+			if (!ver)
+				break;
+			dstr_printf(&body,
+				    "{\"type\":\"%s\",\"version\":\"%s\",\"condition\":%s,"
+				    "\"transport\":{\"method\":\"websocket\",\"session_id\":\"%s\"}}",
+				    types[i].type, ver, cond.array, session);
+			bfree(resp);
+			resp = alt_http("POST", url.array, hdr.array, body.array, &st);
+			if (st != 400)
+				break;
+		}
 		if (st == 202) {
 			ok++;
 		} else {
@@ -189,7 +208,57 @@ static bool parse_event(const char *type, obs_data_t *e, struct alt_event *ev)
 		break;
 	}
 	case ALT_HYPE_TRAIN:
+	case ALT_HYPE_TRAIN_END:
 		ev->amount = obs_data_get_int(e, "level");
+		break;
+	case ALT_POWERUP: {
+		/* channel.bits.use tambien trae los cheers normales: esos ya
+		 * llegan por channel.cheer */
+		const char *t = obs_data_get_string(e, "type");
+		if (!t || strcmp(t, "power_up") != 0)
+			return false;
+		ev->amount = obs_data_get_int(e, "bits");
+		obs_data_t *pu = obs_data_get_obj(e, "power_up");
+		if (pu) {
+			copy_str(ev->detail, sizeof(ev->detail), pu, "type");
+			obs_data_release(pu);
+		}
+		break;
+	}
+	case ALT_AUTO_REWARD: {
+		obs_data_t *rw = obs_data_get_obj(e, "reward");
+		if (rw) {
+			copy_str(ev->detail, sizeof(ev->detail), rw, "type");
+			ev->amount = obs_data_get_int(rw, "channel_points");
+			if (!ev->amount)
+				ev->amount = obs_data_get_int(rw, "cost");
+			obs_data_release(rw);
+		}
+		obs_data_t *m = obs_data_get_obj(e, "message");
+		if (m) {
+			copy_str(ev->message, sizeof(ev->message), m, "text");
+			obs_data_release(m);
+		}
+		break;
+	}
+	case ALT_POLL_BEGIN:
+	case ALT_POLL_END:
+	case ALT_PREDICTION_BEGIN:
+	case ALT_PREDICTION_END:
+		copy_str(ev->detail, sizeof(ev->detail), e, "title");
+		snprintf(ev->user, sizeof(ev->user), "%s", obs_data_get_string(e, "broadcaster_user_name"));
+		break;
+	case ALT_GOAL_END:
+		if (!obs_data_get_bool(e, "is_achieved"))
+			return false; /* solo se avisa si se consigue */
+		copy_str(ev->detail, sizeof(ev->detail), e, "type");
+		copy_str(ev->message, sizeof(ev->message), e, "description");
+		ev->amount = obs_data_get_int(e, "target_amount");
+		snprintf(ev->user, sizeof(ev->user), "%s", obs_data_get_string(e, "broadcaster_user_name"));
+		break;
+	case ALT_AD_BREAK:
+		ev->amount = obs_data_get_int(e, "duration_seconds");
+		snprintf(ev->user, sizeof(ev->user), "%s", obs_data_get_string(e, "broadcaster_user_name"));
 		break;
 	case ALT_CHARITY: {
 		obs_data_t *a = obs_data_get_obj(e, "amount");

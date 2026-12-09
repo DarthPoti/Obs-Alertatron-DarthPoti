@@ -19,6 +19,15 @@ enum alt_kind {
 	ALT_HYPE_TRAIN,
 	ALT_CHARITY,
 	ALT_SHOUTOUT,
+	ALT_POWERUP,        /* Twitch: power-ups con bits */
+	ALT_AUTO_REWARD,    /* Twitch: recompensas automaticas de puntos */
+	ALT_HYPE_TRAIN_END,
+	ALT_POLL_BEGIN,
+	ALT_POLL_END,
+	ALT_PREDICTION_BEGIN,
+	ALT_PREDICTION_END,
+	ALT_GOAL_END,       /* meta conseguida */
+	ALT_AD_BREAK,       /* empieza una pausa publicitaria */
 	ALT_KIND_COUNT
 };
 

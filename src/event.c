@@ -6,7 +6,10 @@
 const char *alt_kind_name(enum alt_kind k)
 {
 	static const char *n[ALT_KIND_COUNT] = {"follow", "sub", "resub", "subgift", "bits",
-						"raid", "redemption", "hypetrain", "charity", "shoutout"};
+						"raid", "redemption", "hypetrain", "charity", "shoutout",
+						"powerup", "autoreward", "hypetrainend", "pollbegin",
+						"pollend", "predictionbegin", "predictionend", "goalend",
+						"adbreak"};
 	return k < ALT_KIND_COUNT ? n[k] : "?";
 }
 

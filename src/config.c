@@ -1,0 +1,259 @@
+/* Alertatron by DarthPoti - ajustes de cada alerta (se guardan en el perfil)
+ * Copyright (C) 2026 DarthPoti
+ * SPDX-License-Identifier: GPL-3.0-or-later */
+#include "config.h"
+#include <obs-module.h>
+#include <util/dstr.h>
+#include <util/platform.h>
+#include <util/threading.h>
+#include <string.h>
+#include <stdio.h>
+
+#define T_(s) obs_module_text(s)
+
+static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
+static struct alt_alert_cfg cfg[ALT_PLATFORMS][ALT_KIND_COUNT];
+
+bool alt_kind_supported(enum alt_platform p, enum alt_kind k)
+{
+	/* Fase 1: Twitch. Kick, YouTube y TikTok se anaden en sus versiones. */
+	return p == ALT_TWITCH && k < ALT_KIND_COUNT;
+}
+
+const char *alt_kind_label(enum alt_kind k)
+{
+	char key[64];
+	snprintf(key, sizeof(key), "Evento.%s", alt_kind_name(k));
+	return T_(key);
+}
+
+static void set_look(struct alt_look *l, const char *title, const char *text)
+{
+	snprintf(l->tpl, sizeof(l->tpl), "tron-escaner");
+	snprintf(l->title, sizeof(l->title), "%s", title);
+	snprintf(l->text, sizeof(l->text), "%s", text);
+	l->image[0] = l->sound[0] = 0;
+	l->volume = 70;
+	l->duration_ms = 6000;
+}
+
+static void defaults(void)
+{
+	memset(cfg, 0, sizeof(cfg));
+	for (int p = 0; p < ALT_PLATFORMS; p++)
+		for (int k = 0; k < ALT_KIND_COUNT; k++) {
+			struct alt_alert_cfg *c = &cfg[p][k];
+			char key[64];
+			snprintf(key, sizeof(key), "Titulo.%s", alt_kind_name((enum alt_kind)k));
+			const char *text = "{usuario}";
+			switch ((enum alt_kind)k) {
+			case ALT_SUB_GIFT: text = T_("Texto.subgift"); break;
+			case ALT_BITS:
+			case ALT_POWERUP: text = "{usuario} · {cantidad}"; break;
+			case ALT_RAID:
+			case ALT_SHOUTOUT: text = T_("Texto.espectadores"); break;
+			case ALT_HYPE_TRAIN:
+			case ALT_HYPE_TRAIN_END: text = T_("Texto.nivel"); break;
+			case ALT_POLL_BEGIN:
+			case ALT_POLL_END:
+			case ALT_PREDICTION_BEGIN:
+			case ALT_PREDICTION_END:
+			case ALT_GOAL_END: text = "{detalle}"; break;
+			case ALT_AD_BREAK: text = T_("Texto.anuncios"); break;
+			default: break;
+			}
+			set_look(&c->look, T_(key), text);
+			/* De serie: las alertas clasicas activadas, el resto no */
+			c->enabled = k <= ALT_SHOUTOUT && k != ALT_CHARITY;
+		}
+}
+
+static char *path(void)
+{
+	return obs_module_config_path("alertas.json");
+}
+
+static void look_to(obs_data_t *d, const struct alt_look *l)
+{
+	obs_data_set_string(d, "plantilla", l->tpl);
+	obs_data_set_string(d, "titulo", l->title);
+	obs_data_set_string(d, "texto", l->text);
+	obs_data_set_string(d, "imagen", l->image);
+	obs_data_set_string(d, "sonido", l->sound);
+	obs_data_set_int(d, "volumen", l->volume);
+	obs_data_set_int(d, "duracion_ms", l->duration_ms);
+}
+
+static void look_from(obs_data_t *d, struct alt_look *l)
+{
+	const char *s;
+#define GETS(key, field)                                               \
+	if ((s = obs_data_get_string(d, key)) && obs_data_has_user_value(d, key)) \
+		snprintf(l->field, sizeof(l->field), "%s", s);
+	GETS("plantilla", tpl);
+	GETS("titulo", title);
+	GETS("texto", text);
+	GETS("imagen", image);
+	GETS("sonido", sound);
+#undef GETS
+	if (obs_data_has_user_value(d, "volumen"))
+		l->volume = (int)obs_data_get_int(d, "volumen");
+	if (obs_data_has_user_value(d, "duracion_ms"))
+		l->duration_ms = (int)obs_data_get_int(d, "duracion_ms");
+	if (l->volume < 0 || l->volume > 100)
+		l->volume = 70;
+	if (l->duration_ms < 2000 || l->duration_ms > 30000)
+		l->duration_ms = 6000;
+}
+
+void alt_config_load(void)
+{
+	pthread_mutex_lock(&mtx);
+	defaults();
+	char *p = path();
+	obs_data_t *root = p ? obs_data_create_from_json_file_safe(p, "bak") : NULL;
+	bfree(p);
+	if (root) {
+		for (int pl = 0; pl < ALT_PLATFORMS; pl++) {
+			obs_data_t *pd = obs_data_get_obj(root, alt_platform_name((enum alt_platform)pl));
+			if (!pd)
+				continue;
+			for (int k = 0; k < ALT_KIND_COUNT; k++) {
+				obs_data_t *kd = obs_data_get_obj(pd, alt_kind_name((enum alt_kind)k));
+				if (!kd)
+					continue;
+				struct alt_alert_cfg *c = &cfg[pl][k];
+				c->enabled = obs_data_get_bool(kd, "activa");
+				c->min_amount = obs_data_get_int(kd, "minimo");
+				look_from(kd, &c->look);
+				obs_data_array_t *va = obs_data_get_array(kd, "variaciones");
+				size_t n = va ? obs_data_array_count(va) : 0;
+				for (size_t i = 0; i < n && i < ALT_MAX_VARIATIONS; i++) {
+					obs_data_t *vd = obs_data_array_item(va, i);
+					c->var[i].used = true;
+					c->var[i].from_amount = obs_data_get_int(vd, "desde");
+					c->var[i].look = c->look;
+					look_from(vd, &c->var[i].look);
+					obs_data_release(vd);
+				}
+				obs_data_array_release(va);
+				obs_data_release(kd);
+			}
+			obs_data_release(pd);
+		}
+		obs_data_release(root);
+	}
+	pthread_mutex_unlock(&mtx);
+}
+
+void alt_config_save(void)
+{
+	obs_data_t *root = obs_data_create();
+	pthread_mutex_lock(&mtx);
+	for (int pl = 0; pl < ALT_PLATFORMS; pl++) {
+		obs_data_t *pd = obs_data_create();
+		for (int k = 0; k < ALT_KIND_COUNT; k++) {
+			const struct alt_alert_cfg *c = &cfg[pl][k];
+			obs_data_t *kd = obs_data_create();
+			obs_data_set_bool(kd, "activa", c->enabled);
+			obs_data_set_int(kd, "minimo", c->min_amount);
+			look_to(kd, &c->look);
+			obs_data_array_t *va = obs_data_array_create();
+			for (int i = 0; i < ALT_MAX_VARIATIONS; i++) {
+				if (!c->var[i].used)
+					continue;
+				obs_data_t *vd = obs_data_create();
+				obs_data_set_int(vd, "desde", c->var[i].from_amount);
+				look_to(vd, &c->var[i].look);
+				obs_data_array_push_back(va, vd);
+				obs_data_release(vd);
+			}
+			obs_data_set_array(kd, "variaciones", va);
+			obs_data_array_release(va);
+			obs_data_set_obj(pd, alt_kind_name((enum alt_kind)k), kd);
+			obs_data_release(kd);
+		}
+		obs_data_set_obj(root, alt_platform_name((enum alt_platform)pl), pd);
+		obs_data_release(pd);
+	}
+	pthread_mutex_unlock(&mtx);
+	char *dir = obs_module_config_path("");
+	if (dir) {
+		os_mkdirs(dir);
+		bfree(dir);
+	}
+	char *p = path();
+	if (p)
+		obs_data_save_json_safe(root, p, "tmp", "bak");
+	bfree(p);
+	obs_data_release(root);
+}
+
+void alt_config_get(enum alt_platform p, enum alt_kind k, struct alt_alert_cfg *out)
+{
+	pthread_mutex_lock(&mtx);
+	*out = cfg[p][k];
+	pthread_mutex_unlock(&mtx);
+}
+
+void alt_config_set(enum alt_platform p, enum alt_kind k, const struct alt_alert_cfg *in)
+{
+	pthread_mutex_lock(&mtx);
+	cfg[p][k] = *in;
+	pthread_mutex_unlock(&mtx);
+}
+
+bool alt_config_resolve(const struct alt_event *ev, struct alt_look *out)
+{
+	struct alt_alert_cfg c;
+	alt_config_get(ev->platform, ev->kind, &c);
+	if (!c.enabled && !ev->replay)
+		return false;
+	if (ev->amount < c.min_amount && !ev->replay)
+		return false;
+	*out = c.look;
+	/* la variacion con el "desde" mas alto que se alcance */
+	int64_t best = INT64_MIN;
+	for (int i = 0; i < ALT_MAX_VARIATIONS; i++)
+		if (c.var[i].used && ev->amount >= c.var[i].from_amount && c.var[i].from_amount > best) {
+			best = c.var[i].from_amount;
+			*out = c.var[i].look;
+		}
+	return true;
+}
+
+char *alt_format(const char *tpl, const struct alt_event *ev)
+{
+	struct dstr o = {0};
+	char num[32];
+	dstr_copy(&o, "");
+	for (const char *p = tpl; *p;) {
+		if (*p == '{') {
+			const char *e = strchr(p, '}');
+			if (e) {
+				size_t n = (size_t)(e - p - 1);
+				const char *v = NULL;
+				if (n == 7 && !strncmp(p + 1, "usuario", 7))
+					v = ev->user[0] ? ev->user : T_("Anonimo");
+				else if (n == 8 && !strncmp(p + 1, "cantidad", 8))
+					snprintf(num, sizeof(num), "%lld", (long long)ev->amount), v = num;
+				else if (n == 5 && !strncmp(p + 1, "nivel", 5))
+					snprintf(num, sizeof(num), "%lld", (long long)ev->amount), v = num;
+				else if (n == 5 && !strncmp(p + 1, "meses", 5))
+					snprintf(num, sizeof(num), "%d", ev->months), v = num;
+				else if (n == 7 && !strncmp(p + 1, "mensaje", 7))
+					v = ev->message;
+				else if (n == 7 && !strncmp(p + 1, "detalle", 7))
+					v = ev->detail;
+				if (v) {
+					dstr_cat(&o, v);
+					p = e + 1;
+					continue;
+				}
+			}
+		}
+		dstr_ncat(&o, p, 1);
+		p++;
+	}
+	return o.array;
+}

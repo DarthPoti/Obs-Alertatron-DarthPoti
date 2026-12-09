@@ -13,14 +13,19 @@
 #include <math.h>
 #include <string.h>
 #include "alerts.h"
+#include "config.h"
 
 struct alertsrc {
 	obs_source_t *self;
 	obs_source_t *title, *name, *msg;
+	obs_source_t *sound; /* reproductor del sonido de la alerta */
+	obs_source_t *image; /* imagen/GIF propia, si la hay */
+	char image_path[512];
 	uint32_t seq;
 	size_t title_shown;
 	struct dstr title_full;
 	struct alt_event ev;
+	struct alt_look look;
 	float t, dur;
 	bool on;
 	int demo;
@@ -67,6 +72,15 @@ static void *src_create(obs_data_t *settings, obs_source_t *source)
 	s->title = make_text("alertatron-titulo", 30, 0xFFE0A050, true);
 	s->name = make_text("alertatron-nombre", 64, 0xFFFFFFFF, true);
 	s->msg = make_text("alertatron-mensaje", 28, 0xFFC8C8C8, false);
+	obs_data_t *ms = obs_data_create();
+	obs_data_set_bool(ms, "is_local_file", true);
+	obs_data_set_bool(ms, "restart_on_activate", false);
+	obs_data_set_bool(ms, "close_when_inactive", false);
+	obs_data_set_bool(ms, "hw_decode", false);
+	s->sound = obs_source_create_private("ffmpeg_source", "alertatron-sonido", ms);
+	obs_data_release(ms);
+	if (s->sound)
+		obs_source_add_active_child(source, s->sound);
 	return s;
 }
 
@@ -76,6 +90,11 @@ static void src_destroy(void *data)
 	obs_source_release(s->title);
 	obs_source_release(s->name);
 	obs_source_release(s->msg);
+	if (s->sound) {
+		obs_source_remove_active_child(s->self, s->sound);
+		obs_source_release(s->sound);
+	}
+	obs_source_release(s->image);
 	dstr_free(&s->title_full);
 	bfree(s);
 }
@@ -102,74 +121,73 @@ static uint32_t src_height(void *d)
 	return canvas_h();
 }
 
+static void play_sound(struct alertsrc *s)
+{
+	if (!s->sound)
+		return;
+	char *path = NULL;
+	if (s->look.sound[0] && os_file_exists(s->look.sound))
+		path = bstrdup(s->look.sound);
+	else
+		path = obs_module_file(alt_default_sound(s->ev.kind));
+	if (!path)
+		return;
+	obs_data_t *ms = obs_data_create();
+	obs_data_set_string(ms, "local_file", path);
+	obs_source_update(s->sound, ms);
+	obs_data_release(ms);
+	obs_source_set_volume(s->sound, (float)s->look.volume / 100.f);
+	obs_source_media_restart(s->sound);
+	bfree(path);
+}
+
+static void load_image(struct alertsrc *s)
+{
+	if (strcmp(s->image_path, s->look.image) == 0)
+		return;
+	snprintf(s->image_path, sizeof(s->image_path), "%s", s->look.image);
+	obs_source_release(s->image);
+	s->image = NULL;
+	if (!s->look.image[0] || !os_file_exists(s->look.image))
+		return;
+	const char *ext = strrchr(s->look.image, '.');
+	bool video = ext && (!astrcmpi(ext, ".webm") || !astrcmpi(ext, ".mov") || !astrcmpi(ext, ".mp4"));
+	obs_data_t *d = obs_data_create();
+	if (video) {
+		obs_data_set_bool(d, "is_local_file", true);
+		obs_data_set_string(d, "local_file", s->look.image);
+		obs_data_set_bool(d, "looping", true);
+		s->image = obs_source_create_private("ffmpeg_source", "alertatron-video", d);
+	} else {
+		obs_data_set_string(d, "file", s->look.image);
+		s->image = obs_source_create_private("image_source", "alertatron-imagen", d);
+	}
+	obs_data_release(d);
+}
+
 static void build_texts(struct alertsrc *s)
 {
-	const struct alt_event *e = &s->ev;
-	const char *who = e->user[0] ? e->user : obs_module_text("Anonimo");
-	struct dstr title = {0}, line = {0};
-	switch (e->kind) {
-	case ALT_FOLLOW:
-		dstr_copy(&title, "NUEVO SEGUIDOR");
-		dstr_copy(&line, who);
-		break;
-	case ALT_SUB:
-		dstr_printf(&title, "NUEVA SUSCRIPCIÓN · NIVEL %d", e->tier ? e->tier : 1);
-		dstr_copy(&line, who);
-		break;
-	case ALT_RESUB:
-		dstr_printf(&title, "RESUSCRIPCIÓN · %d MESES", e->months);
-		dstr_copy(&line, who);
-		break;
-	case ALT_SUB_GIFT:
-		dstr_copy(&title, "SUBS REGALADAS");
-		dstr_printf(&line, "%s regala %lld", who, (long long)e->amount);
-		break;
-	case ALT_BITS:
-		dstr_copy(&title, "BITS");
-		dstr_printf(&line, "%s · %lld", who, (long long)e->amount);
-		break;
-	case ALT_RAID:
-		dstr_copy(&title, "RAID ENTRANTE");
-		dstr_printf(&line, "%s · %lld espectadores", who, (long long)e->amount);
-		break;
-	case ALT_REDEMPTION:
-		dstr_printf(&title, "CANJE · %s", e->detail);
-		dstr_copy(&line, who);
-		break;
-	case ALT_HYPE_TRAIN:
-		dstr_copy(&title, "HYPE TRAIN");
-		dstr_printf(&line, "Nivel %lld", (long long)e->amount);
-		break;
-	case ALT_CHARITY: {
-		double v = (double)e->amount;
-		for (int i = 0; i < e->months; i++)
-			v /= 10.0;
-		dstr_copy(&title, "DONACIÓN BENÉFICA");
-		dstr_printf(&line, "%s · %.2f %s", who, v, e->detail);
-		break;
-	}
-	case ALT_SHOUTOUT:
-		dstr_copy(&title, "SHOUTOUT RECIBIDO");
-		dstr_printf(&line, "%s · %lld espectadores", who, (long long)e->amount);
-		break;
-	default:
-		dstr_copy(&title, "ALERTA");
-		dstr_copy(&line, who);
-	}
-	dstr_printf(&s->title_full, "> %s", title.array);
+	char *title = alt_format(s->look.title, &s->ev);
+	char *line = alt_format(s->look.text, &s->ev);
+	dstr_printf(&s->title_full, "> %s", title);
 	s->title_shown = (size_t)-1;
 	set_text(s->title, " ");
-	set_text(s->name, line.array);
-	set_text(s->msg, e->message);
-	dstr_free(&title);
-	dstr_free(&line);
+	set_text(s->name, line);
+	set_text(s->msg, s->ev.message);
+	bfree(title);
+	bfree(line);
+	load_image(s);
+	if (s->image && obs_source_media_get_state(s->image) != OBS_MEDIA_STATE_NONE)
+		obs_source_media_restart(s->image);
+	play_sound(s);
 }
 
 static void src_tick(void *data, float seconds)
 {
 	struct alertsrc *s = data;
 	uint32_t seq = 0;
-	s->on = alt_alerts_current(os_gettime_ns(), &s->ev, &s->t, &s->dur, &seq);
+	s->on = alt_alerts_current(os_gettime_ns(), &s->ev, &s->look, &s->t, &seq);
+	s->dur = (float)s->look.duration_ms / 1000.f;
 	if (!s->on)
 		return;
 	if (seq != s->seq) {
@@ -280,6 +298,18 @@ static void src_render(void *data, gs_effect_t *effect)
 		if (dur - t < 0.4f)
 			rect(col, x, y + h / 2.f - 1.f, w, 2.f, 0.77f, 0.23f, 0.23f, out);
 	}
+	/* imagen o video propio encima del panel */
+	if (s->image && in > 0.97f && out > 0.97f) {
+		uint32_t iw = obs_source_get_width(s->image), ih = obs_source_get_height(s->image);
+		if (iw && ih) {
+			float sc = ih > 300 ? 300.f / (float)ih : 1.f;
+			gs_matrix_push();
+			gs_matrix_translate3f(cx - iw * sc / 2.f, y - ih * sc - 16.f, 0.f);
+			gs_matrix_scale3f(sc, sc, 1.f);
+			obs_source_video_render(s->image);
+			gs_matrix_pop();
+		}
+	}
 	/* textos: solo con el panel abierto; glitch horizontal al aparecer */
 	if (in > 0.97f && out > 0.97f) {
 		float gx = 0.f;
@@ -291,6 +321,39 @@ static void src_render(void *data, gs_effect_t *effect)
 			draw_child(s->msg, x + 40.f, y + 142.f, 1.f);
 	}
 	gs_blend_state_pop();
+}
+
+static void src_enum_active(void *data, obs_source_enum_proc_t cb, void *param)
+{
+	struct alertsrc *s = data;
+	if (s->sound)
+		cb(s->self, s->sound, param);
+	if (s->image)
+		cb(s->self, s->image, param);
+}
+
+/* El sonido es una fuente hija: su audio se mezcla aqui, como hace OBS con
+ * las transiciones. */
+static bool src_audio_render(void *data, uint64_t *ts_out, struct obs_source_audio_mix *out, uint32_t mixers,
+			     size_t channels, size_t sample_rate)
+{
+	struct alertsrc *s = data;
+	obs_source_t *c = s->sound;
+	if (!c || obs_source_audio_pending(c))
+		return false;
+	uint64_t ts = obs_source_get_audio_timestamp(c);
+	if (!ts)
+		return false;
+	struct obs_source_audio_mix child;
+	obs_source_get_audio_mix(c, &child);
+	for (size_t mix = 0; mix < MAX_AUDIO_MIXES; mix++) {
+		if ((mixers & (1 << mix)) == 0)
+			continue;
+		for (size_t ch = 0; ch < channels; ch++)
+			memcpy(out->output[mix].data[ch], child.output[mix].data[ch], AUDIO_OUTPUT_FRAMES * sizeof(float));
+	}
+	*ts_out = ts;
+	return true;
 }
 
 static bool demo_clicked(obs_properties_t *props, obs_property_t *p, void *data)
@@ -323,7 +386,9 @@ static obs_properties_t *src_props(void *data)
 struct obs_source_info alertatron_source_info = {
 	.id = "alertatron_alerts",
 	.type = OBS_SOURCE_TYPE_INPUT,
-	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_CUSTOM_DRAW,
+	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_COMPOSITE | OBS_SOURCE_CUSTOM_DRAW,
+	.enum_active_sources = src_enum_active,
+	.audio_render = src_audio_render,
 	.get_name = src_name,
 	.create = src_create,
 	.destroy = src_destroy,
