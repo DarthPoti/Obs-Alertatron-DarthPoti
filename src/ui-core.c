@@ -76,14 +76,29 @@ static void c_default_sound(int k, char *out, size_t n)
 	bfree(p);
 }
 
+/* Paneles prefabricados (diseno de Patricia, by DarthPoti) */
 static bool c_template(int i, char *id, size_t idn, char *name, size_t namen)
 {
-	/* Fase 1: la plantilla de serie. Las prefabricadas (paneles y
-	 * personajes) se leeran de data/plantillas/ cuando esten. */
-	if (i != 0)
+	static const char *ids[] = {"tron-escaner", "radar", "expediente", "senal", "hex", "objetivo"};
+	static const char *keys[] = {"Plantilla.Escaner", "Plantilla.Radar", "Plantilla.Expediente",
+				     "Plantilla.Senal", "Plantilla.Hex", "Plantilla.Objetivo"};
+	if (i < 0 || i >= 6)
 		return false;
-	snprintf(id, idn, "tron-escaner");
-	snprintf(name, namen, "Tron Escáner");
+	snprintf(id, idn, "%s", ids[i]);
+	snprintf(name, namen, "%s", obs_module_text(keys[i]));
+	return true;
+}
+
+/* Personajes animados (WebM con transparencia en data/personajes/) */
+static bool c_character(int i, char *id, size_t idn, char *name, size_t namen)
+{
+	static const char *ids[] = {"", "poti", "voltio", "rex", "chispa"};
+	static const char *keys[] = {"Personaje.Ninguno", "Personaje.Poti", "Personaje.Voltio", "Personaje.Rex",
+				     "Personaje.Chispa"};
+	if (i < 0 || i >= 5)
+		return false;
+	snprintf(id, idn, "%s", ids[i]);
+	snprintf(name, namen, "%s", obs_module_text(keys[i]));
 	return true;
 }
 
@@ -310,6 +325,18 @@ static bool c_dock_first(void)
 	return first;
 }
 
+static bool c_data_path(const char *rel, char *out, size_t n)
+{
+	char *f = obs_module_file(rel);
+	char *abs = f ? os_get_abs_path_ptr(f) : NULL;
+	bfree(f);
+	if (!abs)
+		return false;
+	snprintf(out, n, "%s", abs);
+	bfree(abs);
+	return true;
+}
+
 static const char *c_text(const char *key)
 {
 	return obs_module_text(key);
@@ -326,7 +353,7 @@ const struct alt_core_api *alt_core_api_get(void)
 		ALT_UI_ABI,  c_supported, c_label,  c_get,     c_set,      c_import,   c_default_sound,
 		c_template,  c_test,      c_skip,   c_set_paused, c_paused, c_queued,  c_hcount,
 		c_hrow,      c_hreplay,   c_hclear, c_status,  c_connected, c_login,   c_logout,
-		c_source_count, c_add_source, c_text, c_var_cond, c_auto_source, c_dock_first,
+		c_source_count, c_add_source, c_text, c_var_cond, c_auto_source, c_dock_first, c_character, c_data_path,
 	};
 	return &api;
 }

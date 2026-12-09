@@ -31,6 +31,7 @@ const char *alt_kind_label(enum alt_kind k)
 static void set_look(struct alt_look *l, const char *title, const char *text)
 {
 	snprintf(l->tpl, sizeof(l->tpl), "tron-escaner");
+	l->character[0] = 0;
 	snprintf(l->title, sizeof(l->title), "%s", title);
 	snprintf(l->text, sizeof(l->text), "%s", text);
 	l->image[0] = l->sound[0] = 0;
@@ -77,6 +78,7 @@ static char *path(void)
 static void look_to(obs_data_t *d, const struct alt_look *l)
 {
 	obs_data_set_string(d, "plantilla", l->tpl);
+	obs_data_set_string(d, "personaje", l->character);
 	obs_data_set_string(d, "titulo", l->title);
 	obs_data_set_string(d, "texto", l->text);
 	obs_data_set_string(d, "imagen", l->image);
@@ -92,6 +94,7 @@ static void look_from(obs_data_t *d, struct alt_look *l)
 	if ((s = obs_data_get_string(d, key)) && obs_data_has_user_value(d, key)) \
 		snprintf(l->field, sizeof(l->field), "%s", s);
 	GETS("plantilla", tpl);
+	GETS("personaje", character);
 	GETS("titulo", title);
 	GETS("texto", text);
 	GETS("imagen", image);

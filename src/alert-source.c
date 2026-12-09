@@ -21,6 +21,20 @@ struct alertsrc {
 	obs_source_t *sound; /* reproductor del sonido de la alerta */
 	obs_source_t *image; /* imagen/GIF propia, si la hay */
 	char image_path[512];
+	/* plantillas prefabricadas: fondo animado (WebM sin textos) */
+	obs_source_t *bg;
+	char bg_id[32];
+	int bg_phase; /* 0 reproduciendo, 1 en pausa (alerta larga), 2 salida */
+	/* personaje: entrada, celebracion (bucle) y salida */
+	obs_source_t *chr[3];
+	char chr_id[32];
+	float chr_len[3];
+	int chr_phase;
+	/* opacidad de cada texto (se aplica al color) */
+	int alpha_q[3];
+	uint32_t base_color[3];
+	struct dstr name_full;
+	int scramble_step;
 	uint32_t seq;
 	size_t title_shown;
 	struct dstr title_full;
@@ -72,6 +86,11 @@ static void *src_create(obs_data_t *settings, obs_source_t *source)
 	s->title = make_text("alertatron-titulo", 30, 0xFFE0A050, true);
 	s->name = make_text("alertatron-nombre", 64, 0xFFFFFFFF, true);
 	s->msg = make_text("alertatron-mensaje", 28, 0xFFC8C8C8, false);
+	s->base_color[0] = 0x50A0E0;
+	s->base_color[1] = 0xFFFFFF;
+	s->base_color[2] = 0xC8C8C8;
+	for (int i = 0; i < 3; i++)
+		s->alpha_q[i] = 16;
 	obs_data_t *ms = obs_data_create();
 	obs_data_set_bool(ms, "is_local_file", true);
 	obs_data_set_bool(ms, "restart_on_activate", false);
@@ -95,7 +114,17 @@ static void src_destroy(void *data)
 		obs_source_release(s->sound);
 	}
 	obs_source_release(s->image);
+	if (s->bg) {
+		obs_source_remove_active_child(s->self, s->bg);
+		obs_source_release(s->bg);
+	}
+	for (int i = 0; i < 3; i++)
+		if (s->chr[i]) {
+			obs_source_remove_active_child(s->self, s->chr[i]);
+			obs_source_release(s->chr[i]);
+		}
 	dstr_free(&s->title_full);
+	dstr_free(&s->name_full);
 	bfree(s);
 }
 
@@ -165,21 +194,212 @@ static void load_image(struct alertsrc *s)
 	obs_data_release(d);
 }
 
+static bool is_escaner(const struct alertsrc *s)
+{
+	return !s->look.tpl[0] || !strcmp(s->look.tpl, "tron-escaner");
+}
+
+static obs_source_t *make_media(const char *name, const char *rel, bool loop)
+{
+	char *f = obs_module_file(rel);
+	if (!f)
+		return NULL;
+	char *abs = os_get_abs_path_ptr(f);
+	bfree(f);
+	if (!abs)
+		return NULL;
+	obs_data_t *d = obs_data_create();
+	obs_data_set_bool(d, "is_local_file", true);
+	obs_data_set_string(d, "local_file", abs);
+	obs_data_set_bool(d, "looping", loop);
+	obs_data_set_bool(d, "restart_on_activate", false);
+	obs_data_set_bool(d, "close_when_inactive", false);
+	obs_data_set_bool(d, "clear_on_media_end", false);
+	obs_data_set_bool(d, "hw_decode", false);
+	obs_source_t *m = obs_source_create_private("ffmpeg_source", name, d);
+	obs_data_release(d);
+	bfree(abs);
+	return m;
+}
+
+static void drop_child(struct alertsrc *s, obs_source_t **c)
+{
+	if (!*c)
+		return;
+	obs_source_remove_active_child(s->self, *c);
+	obs_source_release(*c);
+	*c = NULL;
+}
+
+/* Fondo animado de la plantilla (los textos los pone la fuente) */
+static void load_bg(struct alertsrc *s)
+{
+	const char *id = is_escaner(s) ? "" : s->look.tpl;
+	if (strcmp(s->bg_id, id) != 0) {
+		snprintf(s->bg_id, sizeof(s->bg_id), "%s", id);
+		drop_child(s, &s->bg);
+		if (*id) {
+			struct dstr rel = {0};
+			dstr_printf(&rel, "plantillas/%s.webm", id);
+			s->bg = make_media("alertatron-fondo", rel.array, false);
+			dstr_free(&rel);
+			if (s->bg)
+				obs_source_add_active_child(s->self, s->bg);
+		}
+	}
+	s->bg_phase = 0;
+	if (s->bg)
+		obs_source_media_restart(s->bg);
+}
+
+/* Personaje: lee la duracion de cada clip de su manifest.json */
+static void load_character(struct alertsrc *s)
+{
+	if (strcmp(s->chr_id, s->look.character) != 0) {
+		snprintf(s->chr_id, sizeof(s->chr_id), "%s", s->look.character);
+		for (int i = 0; i < 3; i++)
+			drop_child(s, &s->chr[i]);
+		if (s->chr_id[0]) {
+			static const char *clips[] = {"entrada", "celebracion", "salida"};
+			static const float defs[] = {1.4f, 2.f, 1.f};
+			struct dstr rel = {0};
+			dstr_printf(&rel, "personajes/%s/manifest.json", s->chr_id);
+			char *mf = obs_module_file(rel.array);
+			obs_data_t *m = mf ? obs_data_create_from_json_file(mf) : NULL;
+			bfree(mf);
+			obs_data_t *cl = m ? obs_data_get_obj(m, "clips") : NULL;
+			for (int i = 0; i < 3; i++) {
+				obs_data_t *c = cl ? obs_data_get_obj(cl, clips[i]) : NULL;
+				long long ms = c ? obs_data_get_int(c, "duracion_ms") : 0;
+				s->chr_len[i] = ms > 0 ? (float)ms / 1000.f : defs[i];
+				obs_data_release(c);
+				dstr_printf(&rel, "personajes/%s/%s.webm", s->chr_id, clips[i]);
+				s->chr[i] = make_media("alertatron-personaje", rel.array, i == 1);
+				if (s->chr[i])
+					obs_source_add_active_child(s->self, s->chr[i]);
+			}
+			obs_data_release(cl);
+			obs_data_release(m);
+			dstr_free(&rel);
+		}
+	}
+	s->chr_phase = -1;
+}
+
+/* Opacidad de un texto: va en el alfa del color (en pasos de 1/16 para no
+ * redibujar el texto en cada fotograma) */
+static void text_alpha(struct alertsrc *s, int i, float a)
+{
+	obs_source_t *src = i == 0 ? s->title : i == 1 ? s->name : s->msg;
+	int q = (int)(a * 16.f + 0.5f);
+	q = q < 0 ? 0 : (q > 16 ? 16 : q);
+	if (!src || q == s->alpha_q[i])
+		return;
+	s->alpha_q[i] = q;
+	uint32_t al = (uint32_t)(q * 255 / 16);
+	uint32_t c = s->base_color[i];
+	/* text_ft2 usa ABGR */
+	uint32_t abgr = (al << 24) | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
+	obs_data_t *d = obs_data_create();
+	obs_data_set_int(d, "color1", abgr);
+	obs_data_set_int(d, "color2", abgr);
+	obs_source_update(src, d);
+	obs_data_release(d);
+}
+
 static void build_texts(struct alertsrc *s)
 {
 	char *title = alt_format(s->look.title, &s->ev);
 	char *line = alt_format(s->look.text, &s->ev);
-	dstr_printf(&s->title_full, "> %s", title);
+	if (is_escaner(s))
+		dstr_printf(&s->title_full, "> %s", title);
+	else if (!strcmp(s->look.tpl, "senal"))
+		dstr_printf(&s->title_full, "\xE2\x96\xB2 %s", title);
+	else
+		dstr_copy(&s->title_full, title);
+	dstr_copy(&s->name_full, line);
+	s->scramble_step = -1;
 	s->title_shown = (size_t)-1;
-	set_text(s->title, " ");
+	set_text(s->title, is_escaner(s) ? " " : s->title_full.array);
 	set_text(s->name, line);
 	set_text(s->msg, s->ev.message);
 	bfree(title);
 	bfree(line);
+	load_bg(s);
+	load_character(s);
+	if (is_escaner(s))
+		for (int i = 0; i < 3; i++)
+			text_alpha(s, i, 1.f);
 	load_image(s);
 	if (s->image && obs_source_media_get_state(s->image) != OBS_MEDIA_STATE_NONE)
 		obs_source_media_restart(s->image);
 	play_sound(s);
+}
+
+/* Tiempo de la animacion prefabricada (ms, 0-6000): la entrada se ve
+ * entera, si la alerta dura mas se queda quieta y el ultimo segundo es
+ * siempre la salida. */
+static float anim_ms(float t, float dur)
+{
+	float out_start = dur - 1.f;
+	if (t < out_start)
+		return 1000.f * (t < 5.f ? t : 5.f);
+	return 5000.f + 1000.f * (t - out_start);
+}
+
+static void tick_media(struct alertsrc *s)
+{
+	float t = s->t, dur = s->dur;
+	if (s->bg) {
+		if (s->bg_phase == 0 && t >= 5.f && t < dur - 1.f) {
+			obs_source_media_play_pause(s->bg, true);
+			s->bg_phase = 1;
+		}
+		if (s->bg_phase < 2 && t >= dur - 1.f) {
+			if (s->bg_phase == 1 || t < 5.f || t > 5.2f)
+				obs_source_media_set_time(s->bg, 5000);
+			obs_source_media_play_pause(s->bg, false);
+			s->bg_phase = 2;
+		}
+	}
+	if (s->chr[0]) {
+		int ph = t < s->chr_len[0] ? 0 : (t >= dur - s->chr_len[2] ? 2 : 1);
+		if (ph != s->chr_phase) {
+			s->chr_phase = ph;
+			if (s->chr[ph])
+				obs_source_media_restart(s->chr[ph]);
+		}
+	}
+}
+
+/* Radar: el nombre se descifra caracter a caracter (cada 45 ms) */
+static void tick_scramble(struct alertsrc *s)
+{
+	if (strcmp(s->look.tpl, "radar") != 0 || !s->name_full.array)
+		return;
+	float ms = anim_ms(s->t, s->dur);
+	float k = (ms - 700.f) / 700.f;
+	int step = k >= 1.f ? 100000 : (int)(ms / 45.f);
+	if (step == s->scramble_step)
+		return;
+	s->scramble_step = step;
+	if (k >= 1.f) {
+		set_text(s->name, s->name_full.array);
+		return;
+	}
+	static const char chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&@";
+	struct dstr o = {0};
+	dstr_copy(&o, s->name_full.array);
+	size_t n = o.len, keep = (size_t)((k < 0.f ? 0.f : k) * (float)n);
+	for (size_t i = keep; i < n; i++) {
+		unsigned char c = (unsigned char)o.array[i];
+		if (c == ' ' || c >= 0x80)
+			continue; /* las letras con tilde se quedan */
+		unsigned h = (unsigned)(i * 7 + (size_t)step * 13) * 2654435761u;
+		o.array[i] = chars[(h >> 16) % (sizeof(chars) - 1)];
+	}
+	set_text(s->name, o.array);
+	dstr_free(&o);
 }
 
 static void src_tick(void *data, float seconds)
@@ -193,6 +413,11 @@ static void src_tick(void *data, float seconds)
 	if (seq != s->seq) {
 		s->seq = seq;
 		build_texts(s);
+	}
+	tick_media(s);
+	if (!is_escaner(s)) {
+		tick_scramble(s);
+		return;
 	}
 	/* Titulo tipo terminal: una letra cada 25 ms desde los 0,3 s, cortando
 	 * siempre en un limite de caracter UTF-8 */
@@ -247,6 +472,146 @@ static void draw_child(obs_source_t *c, float x, float y, float alpha)
 	gs_matrix_pop();
 }
 
+static float seg(float t, float a, float b)
+{
+	return clampf((t - a) / (b - a));
+}
+static float eo3(float x)
+{
+	return 1.f - powf(1.f - clampf(x), 3.f);
+}
+static float ei3(float x)
+{
+	x = clampf(x);
+	return x * x * x;
+}
+static float eio3(float x)
+{
+	x = clampf(x);
+	return x < 0.5f ? 4.f * x * x * x : 1.f - powf(-2.f * x + 2.f, 3.f) / 2.f;
+}
+static float eback(float x)
+{
+	const float c1 = 1.70158f, c3 = c1 + 1.f;
+	x = clampf(x);
+	return 1.f + c3 * powf(x - 1.f, 3.f) + c1 * powf(x - 1.f, 2.f);
+}
+static float lerpf(float a, float b, float k)
+{
+	return a + (b - a) * k;
+}
+
+/* Personaje anclado abajo al centro (320,600 del clip de 640), a la
+ * izquierda del panel; px,by = esquina inferior izquierda del panel */
+static void render_character(struct alertsrc *s, float px, float by)
+{
+	if (s->chr_phase < 0 || !s->chr[s->chr_phase])
+		return;
+	obs_source_t *c = s->chr[s->chr_phase];
+	if (!obs_source_get_width(c))
+		return;
+	const float sc = 0.6f;
+	gs_blend_state_push();
+	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+	gs_matrix_push();
+	gs_matrix_translate3f(px - 110.f - 320.f * sc, by + 10.f - 600.f * sc, 0.f);
+	gs_matrix_scale3f(sc, sc, 1.f);
+	obs_source_video_render(c);
+	gs_matrix_pop();
+	gs_blend_state_pop();
+}
+
+/* Plantillas de Patricia: fondo WebM (900x260 con el panel en 40,35) y
+ * encima los textos con la animacion de cada estilo (misma matematica que
+ * su alertas.js). px,py = esquina del panel 820x190. */
+static void render_prefab(struct alertsrc *s, float px, float py)
+{
+	const float D = 6000.f, t = anim_ms(s->t, s->dur);
+	const char *id = s->look.tpl;
+	float tx = 200.f, ty = 24.f, nx = 200.f, ny = 64.f;
+	float at = 1.f, an = 1.f, am = 1.f, dy = 0.f, ndx = 0.f, up = 0.f;
+	bool show = true;
+
+	if (!strcmp(id, "radar")) {
+		float a = seg(t, 650, 900) * (1.f - seg(t, D - 700, D - 550));
+		at = an = a;
+		am = a * seg(t, 1300, 1700);
+		ny = 60.f;
+	} else if (!strcmp(id, "expediente")) {
+		float drop = seg(t, 0, 520), out = seg(t, D - 500, D);
+		dy = lerpf(-260.f, 0.f, eback(drop)) + lerpf(0.f, -40.f, ei3(out));
+		at = an = drop > 0.f ? 1.f - out : 0.f;
+		am = at * seg(t, 1300, 1700);
+		tx = nx = 40.f;
+	} else if (!strcmp(id, "senal")) {
+		float inn = seg(t, 0, 600), out = seg(t, D - 450, D - 150);
+		bool burst = (t > 2600 && t < 2760) || (t > 4100 && t < 4220);
+		float gl = (1.f - eo3(inn)) + (burst ? 0.5f : 0.f);
+		if (gl > 0.02f)
+			ndx = sinf(t * 0.37f) * 60.f * gl;
+		at = an = am = (1.f - out) * (t < 450 && ((int)(t / 50) % 3) == 0 ? 0.35f : 1.f);
+		show = t < D - 150;
+		tx = nx = 40.f;
+	} else if (!strcmp(id, "hex")) {
+		float fa = seg(t, 500, 800) * (1.f - seg(t, D - 800, D - 550));
+		up = (1.f - eo3(seg(t, 600, 1100))) * 24.f;
+		at = an = fa * seg(t, 600, 1000);
+		am = fa * seg(t, 950, 1300);
+	} else if (!strcmp(id, "objetivo")) {
+		float pa = seg(t, 380, 600) * (1.f - seg(t, D - 450, D - 200));
+		at = pa;
+		ndx = (1.f - eo3(seg(t, 600, 1000))) * 60.f;
+		an = pa * seg(t, 600, 900);
+		am = pa * seg(t, 1000, 1400);
+		ny = 60.f;
+	}
+
+	gs_blend_state_push();
+	/* el fondo de ffmpeg viene con alfa premultiplicado */
+	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+	if (s->bg && obs_source_get_width(s->bg)) {
+		gs_matrix_push();
+		gs_matrix_translate3f(px - 40.f, py - 35.f, 0.f);
+		obs_source_video_render(s->bg);
+		gs_matrix_pop();
+	}
+	gs_blend_function(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA);
+	/* imagen o video propio encima del panel */
+	if (s->image && show && an > 0.5f) {
+		uint32_t iw = obs_source_get_width(s->image), ih = obs_source_get_height(s->image);
+		if (iw && ih) {
+			float sc = ih > 300 ? 300.f / (float)ih : 1.f;
+			gs_matrix_push();
+			gs_matrix_translate3f(px + 410.f - iw * sc / 2.f, py + dy - ih * sc - 16.f, 0.f);
+			gs_matrix_scale3f(sc, sc, 1.f);
+			obs_source_video_render(s->image);
+			gs_matrix_pop();
+		}
+	}
+	text_alpha(s, 0, show ? at : 0.f);
+	text_alpha(s, 1, show ? an : 0.f);
+	text_alpha(s, 2, show ? am : 0.f);
+	if (show) {
+		draw_child(s->title, px + tx, py + ty + dy + up, at);
+		draw_child(s->name, px + nx + ndx, py + ny + dy + up, an);
+		if (s->ev.message[0])
+			draw_child(s->msg, px + nx, py + 142.f + dy, am);
+	}
+	/* expediente: tachon negro que se retira y descubre el nombre */
+	if (!strcmp(id, "expediente") && show) {
+		float rv = eio3(seg(t, 900, 1350));
+		float nw = (float)obs_source_get_width(s->name);
+		if (rv < 1.f && nw > 0.f) {
+			gs_effect_t *solid = obs_get_base_effect(OBS_EFFECT_SOLID);
+			gs_eparam_t *col = gs_effect_get_param_by_name(solid, "color");
+			while (gs_effect_loop(solid, "Solid"))
+				rect(col, px + 36.f + nw * rv, py + 62.f + dy, (nw + 8.f) * (1.f - rv), 74.f, 0.02f, 0.027f,
+				     0.04f, at);
+		}
+	}
+	gs_blend_state_pop();
+}
+
 static void src_render(void *data, gs_effect_t *effect)
 {
 	struct alertsrc *s = data;
@@ -254,7 +619,14 @@ static void src_render(void *data, gs_effect_t *effect)
 		return;
 	const float W = (float)canvas_w(), H = (float)canvas_h();
 	const float pw = 820.f, ph = 190.f;
-	const float cx = W / 2.f, py = H * 0.10f;
+	/* con personaje, el panel baja y se aparta para dejarle sitio */
+	const bool chr = s->chr[0] != NULL;
+	const float cx = W / 2.f + (chr ? 120.f : 0.f), py = H * 0.10f + (chr ? 200.f : 0.f);
+	if (!is_escaner(s)) {
+		render_prefab(s, cx - pw / 2.f, py);
+		render_character(s, cx - pw / 2.f, py + ph);
+		return;
+	}
 	float t = s->t, dur = s->dur;
 	float in = ease_out(t / 0.35f);
 	float out = ease_out((dur - t) / 0.4f);
@@ -310,6 +682,7 @@ static void src_render(void *data, gs_effect_t *effect)
 			gs_matrix_pop();
 		}
 	}
+	render_character(s, cx - pw / 2.f, py + ph);
 	/* textos: solo con el panel abierto; glitch horizontal al aparecer */
 	if (in > 0.97f && out > 0.97f) {
 		float gx = 0.f;
@@ -330,6 +703,11 @@ static void src_enum_active(void *data, obs_source_enum_proc_t cb, void *param)
 		cb(s->self, s->sound, param);
 	if (s->image)
 		cb(s->self, s->image, param);
+	if (s->bg)
+		cb(s->self, s->bg, param);
+	for (int i = 0; i < 3; i++)
+		if (s->chr[i])
+			cb(s->self, s->chr[i], param);
 }
 
 /* El sonido es una fuente hija: su audio se mezcla aqui, como hace OBS con

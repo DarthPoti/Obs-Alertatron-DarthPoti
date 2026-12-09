@@ -1,0 +1,57 @@
+{
+  "personaje": "chispa",
+  "nombre": "Chispa",
+  "descripcion": "Espíritu de energía con casco táctico y núcleo rojo.",
+  "autor": "DarthPoti",
+  "licencia": "Ver LICENCIA-ASSETS.md (by DarthPoti)",
+  "version": "1.0",
+  "fps": 30,
+  "ancho": 640,
+  "alto": 640,
+  "formato": {
+    "video": "WebM VP9 con alfa (yuva420p, alpha_mode=1)",
+    "png": "RGBA"
+  },
+  "anclaje": {
+    "x": 320,
+    "y": 600,
+    "descripcion": "abajo al centro: los pies/la sombra tocan este punto"
+  },
+  "hueco_texto_sugerido": {
+    "lado": "derecha",
+    "x": 560,
+    "y": 360,
+    "nota": "coloca el panel a la derecha del personaje o encima (y < 40)"
+  },
+  "secuencia": [
+    "entrada",
+    "celebracion (repetir en bucle hasta que acabe la alerta)",
+    "salida"
+  ],
+  "clips": {
+    "entrada": {
+      "archivo": "entrada.webm",
+      "png": "png-entrada/0000.png …",
+      "duracion_ms": 1300,
+      "fotogramas": 39,
+      "bucle": false,
+      "descripcion": "Baja como chispa, estalla en un anillo y aparece."
+    },
+    "celebracion": {
+      "archivo": "celebracion.webm",
+      "png": "png-celebracion/0000.png …",
+      "duracion_ms": 2000,
+      "fotogramas": 60,
+      "bucle": true,
+      "descripcion": "Bota y gira entre destellos."
+    },
+    "salida": {
+      "archivo": "salida.webm",
+      "png": "png-salida/0000.png …",
+      "duracion_ms": 1000,
+      "fotogramas": 30,
+      "bucle": false,
+      "descripcion": "Se encoge en una estrella fugaz que sube."
+    }
+  }
+}

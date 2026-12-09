@@ -6,5 +6,6 @@
 - Panel de alertas en ventana propia (Herramientas › CodePoti › Alertatron) con diseñador, vista previa y Probar.
 - Variaciones como en StreamElements: cantidad mínima o exacta, al azar, nivel de sub y meses, cada una con su diseño.
 - Panel compacto acoplable (Paneles › Alertatron, oculto de serie): cola, pausar, saltar e historial con Repetir.
+- Alertas prefabricadas: 6 paneles gama Tron (Tron Escáner, Radar, Expediente, Señal, Escudo Hex, Objetivo) y 4 personajes animados (Comandante Poti, Voltio V-01, Rex-9, Chispa), para usarlas tal cual o como base.
 - Tus propias imágenes, GIF, vídeos con transparencia y sonidos.
 - La fuente «Alertatron · Alertas» se crea sola en tu escena la primera vez.

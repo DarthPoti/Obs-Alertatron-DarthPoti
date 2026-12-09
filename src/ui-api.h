@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-#define ALT_UI_ABI 1
+#define ALT_UI_ABI 2
 
 struct alt_history_row {
 	int platform, kind;
@@ -66,6 +66,10 @@ struct alt_core_api {
 	bool (*auto_source)(char *scene_name, size_t n);
 	/* true solo la primera vez que se crea el panel acoplable */
 	bool (*dock_first_time)(void);
+	/* personajes animados: id y nombre visible; false si i se pasa */
+	bool (*character_at)(int i, char *id, size_t idn, char *name, size_t namen);
+	/* ruta absoluta de un archivo de data/ del plugin */
+	bool (*data_path)(const char *rel, char *out, size_t n);
 };
 
 #if defined(_WIN32) && defined(CT_GUIDE_DLL)

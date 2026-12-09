@@ -90,7 +90,7 @@ const struct alt_core_api *alt_core_api_get(void);
 bool alt_qt_panel_show(void)
 {
 	const struct qt_fns *f = qt();
-	if (!f->panel_show)
+	if (!f->panel_show || !obs_frontend_get_main_window())
 		return false;
 	return f->panel_show(ALT_UI_ABI, obs_frontend_get_main_window(), alt_core_api_get()) != 0;
 }
@@ -101,7 +101,8 @@ static bool dock_added = false;
 void alt_qt_dock_add(void)
 {
 	const struct qt_fns *f = qt();
-	if (dock_added || !f->dock_create)
+	/* sin ventana de OBS (pruebas sin interfaz) no hay QApplication */
+	if (dock_added || !f->dock_create || !obs_frontend_get_main_window())
 		return;
 	void *w = f->dock_create(ALT_UI_ABI, alt_core_api_get());
 	if (w && obs_frontend_add_dock_by_id("alertatron-dock", obs_module_text("Dock.Titulo"), w))

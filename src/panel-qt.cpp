@@ -10,6 +10,9 @@
  */
 #include "ui-api.h"
 #include <QApplication>
+#include <QButtonGroup>
+#include <QIcon>
+#include <QToolButton>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -150,6 +153,111 @@ QString sample(QString s, qlonglong amount = 500, int tier = 1, int months = 12)
 	return s;
 }
 
+
+/* ---------- alertas prefabricadas (diseno de Patricia) ---------- */
+
+class PrefabDialog : public QDialog {
+public:
+	QString tpl, chr;
+	bool all = false;
+
+	PrefabDialog(QWidget *parent, const QString &cur_tpl, const QString &cur_chr) : QDialog(parent)
+	{
+		tpl = cur_tpl;
+		chr = cur_chr;
+		setWindowTitle(T("Prefab.Titulo"));
+		setStyleSheet(kSheet + QString("QToolButton{background:#11161d;color:#e6edf3;border:1px solid #263041;"
+						 "border-radius:8px;padding:8px;}"
+						 "QToolButton:checked{border:2px solid #4f80d1;background:#152033;}"));
+		auto *v = new QVBoxLayout(this);
+		auto *h = new QLabel(T("Prefab.Ayuda"), this);
+		h->setObjectName("hint");
+		h->setWordWrap(true);
+		v->addWidget(h);
+		auto *g = new QGridLayout();
+		v->addLayout(g);
+		int col = 0, row = 0;
+		auto card = [&](const QString &id, const QString &name, const QString &sub, bool panel) {
+			auto *b = new QToolButton(this);
+			b->setCheckable(true);
+			b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+			b->setIconSize(panel ? QSize(260, 76) : QSize(140, 105));
+			b->setMinimumSize(290, 160);
+			char path[1024];
+			QString rel = "prefab/" + (id.isEmpty() ? QString("ninguno") : id) + ".png";
+			QByteArray rb = rel.toUtf8();
+			if (A->data_path(rb.constData(), path, sizeof(path)))
+				b->setIcon(QIcon(u8(path)));
+			b->setText(name + "\n" + sub);
+			b->setChecked(panel ? id == tpl : id == chr);
+			(panel ? panels_ : chars_)->addButton(b);
+			b->setProperty("pid", id);
+			g->addWidget(b, row, col);
+			if (++col == 5) {
+				col = 0;
+				row++;
+			}
+		};
+		panels_ = new QButtonGroup(this);
+		chars_ = new QButtonGroup(this);
+		for (int i = 0;; i++) {
+			char id[64], name[128];
+			if (!A->template_at(i, id, sizeof(id), name, sizeof(name)))
+				break;
+			card(u8(id), u8(name), T("Prefab.Panel"), true);
+		}
+		if (col) { /* los personajes empiezan fila */
+			col = 0;
+			row++;
+		}
+		for (int i = 0;; i++) {
+			char id[64], name[128];
+			if (!A->character_at(i, id, sizeof(id), name, sizeof(name)))
+				break;
+			card(u8(id), u8(name), i == 0 ? T("Prefab.SinPersonaje") : T("Prefab.PersonajeSub"), false);
+		}
+		sel_ = new QLabel(this);
+		sel_->setObjectName("hint");
+		auto *bh = new QHBoxLayout();
+		auto *cancel = new QPushButton(T("Prefab.Cancelar"), this);
+		auto *base = new QPushButton(T("Prefab.ComoBase"), this);
+		auto *asis = new QPushButton(T("Prefab.TalCual"), this);
+		asis->setObjectName("primary");
+		base->setToolTip(T("Prefab.ComoBaseAyuda"));
+		asis->setToolTip(T("Prefab.TalCualAyuda"));
+		bh->addWidget(sel_, 1);
+		bh->addWidget(cancel);
+		bh->addWidget(base);
+		bh->addWidget(asis);
+		v->addLayout(bh);
+		auto upd = [this] {
+			if (panels_->checkedButton())
+				tpl = panels_->checkedButton()->property("pid").toString();
+			if (chars_->checkedButton())
+				chr = chars_->checkedButton()->property("pid").toString();
+			QString pn = panels_->checkedButton() ? panels_->checkedButton()->text().section('\n', 0, 0) : "";
+			QString cn = chars_->checkedButton() ? chars_->checkedButton()->text().section('\n', 0, 0) : "";
+			sel_->setText(T("Prefab.Seleccionado").arg(pn, cn));
+		};
+		connect(panels_, &QButtonGroup::buttonClicked, this, upd);
+		connect(chars_, &QButtonGroup::buttonClicked, this, upd);
+		upd();
+		connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+		connect(base, &QPushButton::clicked, this, [this] {
+			all = false;
+			accept();
+		});
+		connect(asis, &QPushButton::clicked, this, [this] {
+			all = true;
+			accept();
+		});
+	}
+
+private:
+	QButtonGroup *panels_, *chars_;
+	QLabel *sel_;
+};
+
 /* ---------- pestana de una plataforma ---------- */
 
 /* Disenador: se edita el diseno base o una variacion (cada una con su
@@ -262,6 +370,14 @@ public:
 			tpl_->addItem(u8(name), u8(id));
 		}
 		add("Panel.Plantilla", tpl_);
+		char_ = new QComboBox(mid);
+		for (int i = 0;; i++) {
+			char id[64], name[128];
+			if (!A->character_at(i, id, sizeof(id), name, sizeof(name)))
+				break;
+			char_->addItem(u8(name), u8(id));
+		}
+		add("Panel.Personaje", char_);
 		title_ = new QLineEdit(mid);
 		add("Panel.Titulo", title_);
 		text_ = new QLineEdit(mid);
@@ -296,8 +412,11 @@ public:
 		auto *test = new QPushButton(T("Panel.Probar"), right);
 		test->setObjectName("primary");
 		auto *copy = new QPushButton(T("Panel.CopiarDiseno"), right);
+		auto *prefab = new QPushButton(T("Panel.Prefabricadas"), right);
 		rv->addWidget(test);
 		rv->addWidget(copy);
+		rv->addWidget(prefab);
+		connect(prefab, &QPushButton::clicked, this, [this] { open_prefab(); });
 		connect(test, &QPushButton::clicked, this, [this] {
 			save_now();
 			if (cur_ >= 0)
@@ -353,6 +472,7 @@ public:
 		for (QLineEdit *e : {title_, text_})
 			connect(e, &QLineEdit::textChanged, this, [this] { changed(); });
 		connect(tpl_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] { changed(); });
+		connect(char_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] { changed(); });
 		connect(volume_, &QSlider::valueChanged, this, [this] { changed(); });
 		connect(dur_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this] { changed(); });
 		connect(min_, QOverload<int>::of(&QSpinBox::valueChanged), this, [this] { changed(); });
@@ -362,6 +482,8 @@ public:
 			list_->setCurrentRow(qEnvironmentVariableIntValue("ALERTATRON_EVENTO"));
 		if (qEnvironmentVariableIsSet("ALERTATRON_DISENO"))
 			design_->setCurrentIndex(qEnvironmentVariableIntValue("ALERTATRON_DISENO"));
+		if (qEnvironmentVariableIsSet("ALERTATRON_PREFAB") && p_ == 0)
+			QTimer::singleShot(800, this, [this] { open_prefab(); });
 	}
 
 	void refresh_status()
@@ -475,6 +597,8 @@ private:
 		const alt_look &l = *edited();
 		int ti = tpl_->findData(u8(l.tpl));
 		tpl_->setCurrentIndex(ti < 0 ? 0 : ti);
+		int chi = char_->findData(u8(l.character));
+		char_->setCurrentIndex(chi < 0 ? 0 : chi);
 		title_->setText(u8(l.title));
 		text_->setText(u8(l.text));
 		image_->setText(u8(l.image));
@@ -530,6 +654,7 @@ private:
 			return;
 		alt_look &l = *edited();
 		copy_to(l.tpl, sizeof(l.tpl), tpl_->currentData().toString());
+		copy_to(l.character, sizeof(l.character), char_->currentData().toString());
 		copy_to(l.title, sizeof(l.title), title_->text());
 		copy_to(l.text, sizeof(l.text), text_->text());
 		copy_to(l.image, sizeof(l.image), image_->text());
@@ -627,6 +752,44 @@ private:
 		A->set_cfg(p_, kinds_[cur_], &cfg_);
 	}
 
+	/* Usar tal cual: plantilla y personaje en todas las alertas de todas las
+	 * plataformas (sin tocar textos, sonidos ni archivos propios).
+	 * Usar como base: solo en el diseno que se esta editando. */
+	void open_prefab()
+	{
+		if (cur_ < 0)
+			return;
+		store_editor();
+		PrefabDialog d(this, u8(edited()->tpl), u8(edited()->character));
+		if (d.exec() != QDialog::Accepted)
+			return;
+		QByteArray t = d.tpl.toUtf8(), c = d.chr.toUtf8();
+		auto put = [&](alt_look &l) {
+			std::snprintf(l.tpl, sizeof(l.tpl), "%s", t.constData());
+			std::snprintf(l.character, sizeof(l.character), "%s", c.constData());
+		};
+		if (d.all) {
+			save_now();
+			for (int p = 0; p < 4; p++)
+				for (int k = 0; k < 64; k++) {
+					if (!A->kind_supported(p, k))
+						continue;
+					alt_alert_cfg x;
+					A->get_cfg(p, k, &x);
+					put(x.look);
+					for (int v = 0; v < ALT_MAX_VARIATIONS; v++)
+						if (x.var[v].used)
+							put(x.var[v].look);
+					A->set_cfg(p, k, &x);
+				}
+			A->get_cfg(p_, kinds_[cur_], &cfg_);
+		} else {
+			put(*edited());
+			A->set_cfg(p_, kinds_[cur_], &cfg_);
+		}
+		show_design();
+	}
+
 	void copy_menu(QWidget *anchor)
 	{
 		if (cur_ < 0)
@@ -655,6 +818,7 @@ private:
 		A->get_cfg(p_, kinds_[i], &dst);
 		auto take = [](alt_look &d, const alt_look &s) {
 			std::memcpy(d.tpl, s.tpl, sizeof(d.tpl));
+			std::memcpy(d.character, s.character, sizeof(d.character));
 			std::memcpy(d.image, s.image, sizeof(d.image));
 			std::memcpy(d.sound, s.sound, sizeof(d.sound));
 			d.volume = s.volume;
@@ -691,7 +855,7 @@ private:
 	QWidget *cond_box_ = nullptr;
 	QLabel *cond_label_ = nullptr, *min_label_ = nullptr;
 	QSpinBox *value_ = nullptr;
-	QComboBox *tpl_ = nullptr;
+	QComboBox *tpl_ = nullptr, *char_ = nullptr;
 	QLineEdit *title_ = nullptr, *text_ = nullptr, *image_ = nullptr, *sound_ = nullptr;
 	QSlider *volume_ = nullptr;
 	QDoubleSpinBox *dur_ = nullptr;

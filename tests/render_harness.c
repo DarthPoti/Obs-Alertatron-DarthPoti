@@ -96,7 +96,8 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	base_set_log_handler(log_handler, NULL);
-	if (!obs_startup("es-ES", NULL, NULL))
+	/* argv[5] opcional: carpeta de ajustes (alertatron/alertas.json) para probar plantillas */
+	if (!obs_startup("es-ES", argc > 5 ? argv[5] : NULL, NULL))
 		return 3;
 	struct obs_video_info ovi = {0};
 	ovi.graphics_module = "libobs-opengl";
@@ -159,7 +160,7 @@ int main(int argc, char **argv)
 	(void)q;
 	printf("AUDIO pico en la mezcla de OBS: %.3f\n", peak);
 	/* fotogramas en momentos clave de la animacion (6 s) */
-	float marks[] = {0.12f, 0.30f, 0.55f, 0.95f, 2.5f, 5.75f};
+	float marks[] = {0.20f, 0.70f, 1.10f, 1.60f, 3.0f, 5.60f};
 	double busy = 0;
 	int n = 0, k = 0;
 	uint64_t start = os_gettime_ns();
