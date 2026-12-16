@@ -1,0 +1,58 @@
+# Alertatron by DarthPoti - publica el rele de Kick en Cloudflare Workers
+# Necesita en Settings > Secrets > Actions: CLOUDFLARE_API_TOKEN,
+# CLOUDFLARE_ACCOUNT_ID, KICK_CLIENT_ID y KICK_CLIENT_SECRET.
+name: Rele de Kick (Cloudflare)
+on:
+  push:
+    paths: ["rele/**", ".github/workflows/rele.yml"]
+  workflow_dispatch:
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comprobar secretos
+        id: sec
+        env:
+          A: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          B: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          C: ${{ secrets.KICK_CLIENT_ID }}
+          D: ${{ secrets.KICK_CLIENT_SECRET }}
+        run: |
+          falta=""
+          [ -n "$A" ] || falta="$falta CLOUDFLARE_API_TOKEN"
+          [ -n "$B" ] || falta="$falta CLOUDFLARE_ACCOUNT_ID"
+          [ -n "$C" ] || falta="$falta KICK_CLIENT_ID"
+          [ -n "$D" ] || falta="$falta KICK_CLIENT_SECRET"
+          if [ -n "$falta" ]; then echo "::warning::Faltan secretos:$falta (no se publica el rele)"; echo "ok=no" >> "$GITHUB_OUTPUT"; else echo "ok=si" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Prueba local con un Kick falso
+        working-directory: rele
+        run: |
+          npm i --no-save wrangler@4 ws@8 >/dev/null
+          printf 'KICK_CLIENT_ID=prueba\nKICK_CLIENT_SECRET=prueba\nKICK_API_URL=http://127.0.0.1:8788\nKICK_ID_URL=http://127.0.0.1:8788\n' > .dev.vars
+          node test/kick-falso.mjs & sleep 1
+          npx wrangler dev --port 8787 --ip 127.0.0.1 > /tmp/wd.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf 127.0.0.1:8787/ >/dev/null && break; sleep 1; done
+          node test/prueba.mjs
+          rm .dev.vars
+      - name: Publicar en Cloudflare
+        if: steps.sec.outputs.ok == 'si'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: rele
+          wranglerVersion: "4"
+          secrets: |
+            KICK_CLIENT_ID
+            KICK_CLIENT_SECRET
+        env:
+          KICK_CLIENT_ID: ${{ secrets.KICK_CLIENT_ID }}
+          KICK_CLIENT_SECRET: ${{ secrets.KICK_CLIENT_SECRET }}
+      - name: Comprobar que responde
+        if: steps.sec.outputs.ok == 'si'
+        run: |
+          sleep 10
+          curl -sS https://alertatron.codepoti.com/ || true

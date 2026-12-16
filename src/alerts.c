@@ -210,12 +210,20 @@ const char *alt_default_sound(enum alt_kind k)
 	case ALT_FOLLOW: return "sonidos/01-seguidor.ogg";
 	case ALT_SUB: return "sonidos/02-suscripcion.ogg";
 	case ALT_RESUB: return "sonidos/03-resuscripcion.ogg";
-	case ALT_SUB_GIFT: return "sonidos/04-regalo-subs.ogg";
+	case ALT_SUB_GIFT:
+	case ALT_MEMBER_GIFT: return "sonidos/04-regalo-subs.ogg";
 	case ALT_BITS:
-	case ALT_POWERUP: return "sonidos/05-bits.ogg";
-	case ALT_CHARITY: return "sonidos/06-donacion.ogg";
+	case ALT_POWERUP:
+	case ALT_KICKS:
+	case ALT_GIFT:
+	case ALT_TREASURE: return "sonidos/05-bits.ogg";
+	case ALT_CHARITY:
+	case ALT_SUPERCHAT:
+	case ALT_SUPERSTICKER: return "sonidos/06-donacion.ogg";
 	case ALT_RAID:
 	case ALT_SHOUTOUT: return "sonidos/07-raid.ogg";
+	case ALT_MEMBER:
+	case ALT_MEMBER_MILESTONE: return "sonidos/09-miembro.ogg";
 	case ALT_HYPE_TRAIN:
 	case ALT_HYPE_TRAIN_END:
 	case ALT_GOAL_END: return "sonidos/08-hype-meta.ogg";

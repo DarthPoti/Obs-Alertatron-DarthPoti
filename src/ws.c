@@ -70,8 +70,13 @@ alt_ws_t *alt_ws_connect(const char *url, char *err, size_t errlen)
 		goto fail;
 	DWORD code = 0, sz = sizeof(code);
 	WinHttpQueryHeaders(ws->req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &code, &sz, NULL);
-	if (code != 101)
-		goto fail;
+	if (code != 101) {
+		char m[64];
+		snprintf(m, sizeof(m), "el servidor rechazo el WebSocket (HTTP %lu)", (unsigned long)code);
+		set_err(err, errlen, m);
+		alt_ws_close(ws);
+		return NULL;
+	}
 	ws->sock = WinHttpWebSocketCompleteUpgrade(ws->req, 0);
 	if (!ws->sock)
 		goto fail;
@@ -348,7 +353,9 @@ alt_ws_t *alt_ws_connect(const char *url, char *err, size_t errlen)
 			}
 	}
 	if (ws->in_len < 12 || memcmp(ws->in + 9, "101", 3) != 0) {
-		set_err(err, errlen, "el servidor rechazo el WebSocket");
+		char m[64];
+		snprintf(m, sizeof(m), "el servidor rechazo el WebSocket (HTTP %.3s)", ws->in_len >= 12 ? (const char *)ws->in + 9 : "?");
+		set_err(err, errlen, m);
 		goto fail;
 	}
 	consume(ws, hdr_end);

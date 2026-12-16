@@ -167,14 +167,14 @@ private:
 	QString title_, text_, image_;
 };
 
-QString sample(QString s, qlonglong amount = 500, int tier = 1, int months = 12)
+QString sample(QString s, qlonglong amount = 500, int tier = 1, int months = 12, const QString &detail = QString())
 {
 	s.replace("{usuario}", "DarthPoti");
 	s.replace("{cantidad}", QString::number(amount));
 	s.replace("{nivel}", tier == ALT_TIER_PRIME ? QString("Prime") : QString::number(tier));
 	s.replace("{meses}", QString::number(months));
 	s.replace("{mensaje}", T("Prueba.Mensaje"));
-	s.replace("{detalle}", T("Prueba.Detalle"));
+	s.replace("{detalle}", detail.isEmpty() ? T("Prueba.Detalle") : detail);
 	return s;
 }
 
@@ -303,14 +303,59 @@ public:
 		acc->addWidget(login_);
 		acc->addWidget(logout_);
 		v->addLayout(acc);
-		connect(login_, &QPushButton::clicked, this, [this] { A->account_login(p_); });
-		connect(logout_, &QPushButton::clicked, this, [this] { A->account_logout(p_); });
+		connect(login_, &QPushButton::clicked, this, [this] {
+			save_fields();
+			A->account_login(p_);
+			refresh_status();
+		});
+		connect(logout_, &QPushButton::clicked, this, [this] {
+			A->account_logout(p_);
+			refresh_status();
+		});
+
+		/* Kick, YouTube y TikTok: canal (o direccion de TikFinity) y aviso */
+		if (p_ != 0) {
+			auto *fg = new QGridLayout();
+			static const char *lab[] = {"", "Panel.KickCanal", "Panel.YouTubeCanal", "Panel.TikTokDireccion"};
+			static const char *ej[] = {"", "Panel.KickCanalEj", "Panel.YouTubeCanalEj", "Panel.TikTokDireccionEj"};
+			static const char *av[] = {"", "Panel.KickAviso", "Panel.YouTubeAviso", "Panel.TikTokAviso10"};
+			char buf[512];
+			chan_ = new QLineEdit(this);
+			chan_->setPlaceholderText(T(ej[p_]));
+			A->plat_get(p_, 0, buf, sizeof(buf));
+			chan_->setText(u8(buf));
+			fg->addWidget(new QLabel(T(lab[p_]), this), 0, 0);
+			fg->addWidget(chan_, 0, 1);
+			connect(chan_, &QLineEdit::editingFinished, this, [this] { save_fields(); });
+			connect(chan_, &QLineEdit::returnPressed, this, [this] {
+				save_fields();
+				if (!A->account_active(p_))
+					A->account_login(p_);
+				refresh_status();
+			});
+			if (p_ == 2) {
+				key_ = new QLineEdit(this);
+				key_->setEchoMode(QLineEdit::PasswordEchoOnEdit);
+				key_->setPlaceholderText(T("Panel.YouTubeClaveEj"));
+				A->plat_get(p_, 1, buf, sizeof(buf));
+				key_->setText(u8(buf));
+				fg->addWidget(new QLabel(T("Panel.YouTubeClave"), this), 1, 0);
+				fg->addWidget(key_, 1, 1);
+				connect(key_, &QLineEdit::editingFinished, this, [this] { save_fields(); });
+			}
+			fg->setColumnStretch(1, 1);
+			v->addLayout(fg);
+			auto *note = new QLabel(T(av[p_]), this);
+			note->setWordWrap(true);
+			note->setObjectName("hint");
+			v->addWidget(note);
+		}
 
 		for (int k = 0; k < 64; k++) {
 			char lab[128];
 			if (!A->kind_supported(p_, k))
 				continue;
-			A->kind_label(k, lab, sizeof(lab));
+			A->kind_label_on(p_, k, lab, sizeof(lab));
 			kinds_.push_back(k);
 			labels_.push_back(u8(lab));
 		}
@@ -511,6 +556,14 @@ public:
 			QTimer::singleShot(800, this, [this] { open_prefab(); });
 	}
 
+	void save_fields()
+	{
+		if (chan_)
+			A->plat_set(p_, 0, chan_->text().trimmed().toUtf8().constData());
+		if (key_)
+			A->plat_set(p_, 1, key_->text().trimmed().toUtf8().constData());
+	}
+
 	void refresh_status()
 	{
 		char buf[512];
@@ -519,7 +572,7 @@ public:
 		status_->setObjectName(warn ? "warn" : "");
 		status_->style()->unpolish(status_);
 		status_->style()->polish(status_);
-		bool con = A->account_connected(p_);
+		bool con = p_ == 0 ? A->account_connected(p_) : A->account_active(p_);
 		if (!kinds_.isEmpty()) {
 			login_->setVisible(!con);
 			logout_->setVisible(con);
@@ -766,8 +819,21 @@ private:
 			else if (c == ALT_VC_MONTHS)
 				months = value_->value();
 		}
-		preview_->set(sample(title_->text(), amount, tier, months), sample(text_->text(), amount, tier, months),
-			      image_->text());
+		/* detalle de ejemplo que cuadra con el evento */
+		QString det;
+		int k = cur_ >= 0 ? kinds_[cur_] : -1;
+		if (k == ALT_SUPERCHAT || k == ALT_SUPERSTICKER)
+			det = QString("5,00 ") + QChar(0x20AC);
+		else if (k == ALT_GIFT)
+			det = p_ == 3 ? QString("Rosa x5") : QString("Joyas");
+		else if (k == ALT_KICKS)
+			det = "Hype";
+		else if (k == ALT_MEMBER)
+			det = T("Prueba.Nivel");
+		else if (k == ALT_STREAM_ON)
+			det = T("Prueba.Titulo");
+		preview_->set(sample(title_->text(), amount, tier, months, det),
+			      sample(text_->text(), amount, tier, months, det), image_->text());
 	}
 
 	void save_now(bool from_editor = true)
@@ -876,6 +942,7 @@ private:
 	QVector<int> kinds_;
 	QStringList labels_;
 	QLabel *status_;
+	QLineEdit *chan_ = nullptr, *key_ = nullptr;
 	QPushButton *login_, *logout_;
 	QListWidget *list_ = nullptr;
 	QComboBox *design_ = nullptr, *cond_ = nullptr;
@@ -1043,7 +1110,7 @@ private:
 			if (!A->history_row(i, &r))
 				break;
 			char lab[128];
-			A->kind_label(r.kind, lab, sizeof(lab));
+			A->kind_label_on(r.platform, r.kind, lab, sizeof(lab));
 			table_->setItem(i, 0, new QTableWidgetItem(u8(r.when)));
 			table_->setItem(i, 1, new QTableWidgetItem(names[r.platform & 3]));
 			table_->setItem(i, 2, new QTableWidgetItem(u8(lab)));
@@ -1142,8 +1209,15 @@ private:
 	{
 		banner_->setVisible(A->source_count() == 0);
 		char buf[512];
-		A->account_status(0, buf, sizeof(buf));
-		status_->setText("Twitch: " + u8(buf));
+		static const char *names[] = {"Twitch", "Kick", "YouTube", "TikTok"};
+		QStringList lines;
+		for (int p = 0; p < 4; p++) {
+			if (p > 0 && !A->account_active(p))
+				continue;
+			A->account_status(p, buf, sizeof(buf));
+			lines << QString(names[p]) + ": " + u8(buf);
+		}
+		status_->setText(lines.join("\n"));
 		pause_->blockSignals(true);
 		pause_->setChecked(A->paused());
 		pause_->blockSignals(false);
@@ -1164,7 +1238,7 @@ private:
 			if (!A->history_row(i, &r))
 				break;
 			char lab[128];
-			A->kind_label(r.kind, lab, sizeof(lab));
+			A->kind_label_on(r.platform, r.kind, lab, sizeof(lab));
 			QString line = u8(r.when).left(5) + "  " + u8(r.user) + " · " + u8(lab);
 			if (r.summary[0])
 				line += " · " + u8(r.summary);

@@ -2,18 +2,21 @@
 
 # Alertatron by DarthPoti
 
-Alertas de Twitch **nativas** dentro de OBS: sin fuentes de navegador, sin webs externas y sin
+Alertas de **Twitch, Kick, YouTube y TikTok** **nativas** dentro de OBS: sin fuentes de navegador, sin webs externas y sin
 packs de pago. Gratis y de código abierto (GPL-3.0-or-later), para Windows, macOS y Linux.
 
 Autor: DarthPoti · [codepoti.com](https://codepoti.com)
 
-> Estado: **beta** (1.0.0-beta.1). Funciona entero; quedan detalles por pulir antes de la 1.0.0.
+> Estado: **1.0.0 estable**. YouTube va marcado como beta (lee el chat público del directo).
 
 ## Qué hace
 
-- Los 19 eventos de Twitch (seguidores, subs, resubs, subs regaladas, bits, raids, puntos del canal,
+- **Twitch**: los 19 eventos (seguidores, subs, resubs, subs regaladas, bits, raids, puntos del canal,
   Hype Train, donaciones benéficas, shoutouts, power-ups, encuestas, predicciones, metas, anuncios…),
   cada uno con su casilla para elegir cuáles se ven.
+- **Kick**: seguidores, subs nuevas y renovadas, subs regaladas, kicks, canjes y aviso de directo.
+- **YouTube** (beta): Super Chats, Super Stickers, miembros, hitos, membresías regaladas y regalos.
+- **TikTok** a través de TikFinity: regalos, seguidores, compartidos, subs, cofres, «me gusta» y entradas.
 - Panel de alertas en una ventana propia (Herramientas › CodePoti › Alertatron), con diseñador,
   vista previa y botón **Probar en OBS** (funciona sin estar en directo).
 - **Variaciones** como en StreamElements: hasta 8 por alerta, cada una con su diseño, según cantidad
@@ -25,13 +28,24 @@ Autor: DarthPoti · [codepoti.com](https://codepoti.com)
 - La fuente «Alertatron · Alertas» se crea sola en tu escena la primera vez.
 - Guía con imágenes al instalar y al actualizar, y aviso de versiones nuevas.
 
-Próximamente: TikTok a través de TikFinity (1.1), Kick (2.0) y YouTube en beta (2.1).
+### Cómo se conecta cada plataforma
+
+| Plataforma | Qué necesitas | Cómo llega la información |
+|---|---|---|
+| Twitch | Tu cuenta (botón **Conectar**, código en twitch.tv/activate) | API oficial (EventSub), directa a tu OBS |
+| Kick | Solo el nombre de tu canal | API oficial por webhook → servidor de Alertatron (alertatron.codepoti.com) → tu OBS |
+| YouTube (beta) | Tu canal (@nombre) | Chat público del directo, como la web de YouTube. Opcional: tu clave de Google (API oficial) |
+| TikTok | La app de escritorio de TikFinity abierta | TikFinity (gratis, de otra empresa, no oficial) → tu OBS en local |
+
+**Avisos:** TikFinity no es nuestro ni oficial de TikTok: si se cierra o falla, solo dejan de salir
+las alertas de TikTok. En YouTube los suscriptores nuevos no salen porque YouTube no los muestra en
+el chat. Kick no tiene raids ni Hype Train. El servidor de Kick solo reenvía los eventos públicos de
+tu canal y no guarda nada.
 
 ## Requisitos
 
 - OBS Studio 30 o posterior (probado en OBS 33).
-- Una cuenta de Twitch. Se conecta desde el panel con el botón **Conectar**: Alertatron muestra un
-  código, lo escribes en twitch.tv/activate y listo. No pide tu contraseña ni usa servidores propios.
+- Las plataformas que uses (ver la tabla). Alertatron nunca pide tu contraseña.
 
 ## Instalación
 
@@ -39,13 +53,15 @@ Próximamente: TikTok a través de TikFinity (1.1), Kick (2.0) y YouTube en beta
 2. **Windows**: ejecuta el instalador `.exe` con OBS cerrado.
    **macOS**: descomprime el zip de Mac y abre `instalar.command`.
    **Linux**: descomprime el `.tar.gz` y copia la carpeta `alertatron` a `~/.config/obs-studio/plugins/`.
-3. Abre OBS: se abre la guía y el panel de alertas. Pulsa **Conectar** en la pestaña Twitch.
+3. Abre OBS: se abre la guía y el panel de alertas. Conecta tus plataformas en sus pestañas.
 
 ## Compilar
 
 `scripts/build-linux.sh`, `scripts/build-macos.sh` y `scripts/build-windows.sh` (más
 `scripts/build-ui-windows.cmd` para el panel Qt con MSVC). El flujo de GitHub Actions
 (`.github/workflows/release.yml`) compila los tres sistemas y publica la release al crear una etiqueta `v*`.
+El relé de Kick está en `rele/` (Cloudflare Workers + Durable Objects) y se publica con
+`.github/workflows/rele.yml`; `rele/test/` lo prueba en local contra un Kick falso.
 
 ## Uso de IA
 

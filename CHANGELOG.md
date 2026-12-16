@@ -1,5 +1,15 @@
 # Historial de cambios de Alertatron by DarthPoti
 
+## 1.0.0 (2026-12)
+Versión estable: las 4 plataformas en un solo panel.
+
+- **Kick**: seguidores, suscripciones nuevas y renovadas, subs regaladas, kicks regalados, canjes de recompensas y aviso de directo. Solo hay que escribir el canal: no hace falta iniciar sesión. Kick entrega sus eventos por webhook, así que pasan por un servidor de Alertatron (alertatron.codepoti.com, Cloudflare) que comprueba la firma de Kick y los reenvía a tu OBS.
+- **YouTube (beta)**: Super Chats, Super Stickers, miembros nuevos, hitos de miembro, membresías regaladas y regalos (Joyas). Lee el chat público del directo, sin cupo ni inicio de sesión, y espera solo a que empieces. Opción avanzada: tu propia clave de Google para usar la API oficial. Los suscriptores nuevos no salen (YouTube no los muestra en el chat).
+- **TikTok con TikFinity** (gratis, de otra empresa): regalos (al terminar la racha, con su valor en diamantes), seguidores, compartidos, suscripciones, cofres, y de forma opcional «me gusta» por tandas y entradas. Si TikFinity se cierra, solo paran las alertas de TikTok y se reconecta solo.
+- Variaciones también en las nuevas alertas (por importe, kicks, diamantes, meses de miembro...).
+- Historial, cola y panel acoplable comunes a las 4 plataformas; el panel acoplable muestra el estado de cada una.
+- Guía actualizada con el paso «Conecta tus plataformas».
+
 ## 1.0.0-beta.1 (2026-12-09)
 Primera beta pública: funciona entero, faltan detalles por pulir antes de la 1.0.0.
 

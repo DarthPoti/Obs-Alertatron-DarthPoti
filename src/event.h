@@ -30,6 +30,19 @@ enum alt_kind {
 	ALT_PREDICTION_END,
 	ALT_GOAL_END,       /* meta conseguida */
 	ALT_AD_BREAK,       /* empieza una pausa publicitaria */
+	/* Kick, YouTube y TikTok (1.0.0) */
+	ALT_KICKS,          /* Kick: kicks regalados (amount = kicks) */
+	ALT_SUPERCHAT,      /* YouTube: Super Chat (amount = importe entero, detail = "5,00 EUR") */
+	ALT_SUPERSTICKER,   /* YouTube: Super Sticker */
+	ALT_MEMBER,         /* YouTube: miembro nuevo (detail = nivel) */
+	ALT_MEMBER_MILESTONE, /* YouTube: hito de miembro (months) */
+	ALT_MEMBER_GIFT,    /* YouTube: regala membresias (amount = cuantas) */
+	ALT_GIFT,           /* TikTok/YouTube: regalo (amount = diamantes/joyas, detail = regalo) */
+	ALT_SHARE,          /* TikTok: comparte el directo */
+	ALT_LIKE,           /* TikTok: me gusta (amount = cuantos en esa tanda) */
+	ALT_JOIN,           /* TikTok: entra al directo */
+	ALT_TREASURE,       /* TikTok: cofre (amount = monedas) */
+	ALT_STREAM_ON,      /* Kick: empieza el directo */
 	ALT_KIND_COUNT
 };
 
@@ -43,6 +56,7 @@ struct alt_event {
 	int64_t amount;     /* bits, espectadores, subs regaladas, centimos... */
 	int months;         /* meses acumulados (resub) */
 	int tier;           /* 1, 2, 3 (subs); ALT_TIER_PRIME = sub con Prime */
+	int count;          /* TikTok: regalos de la racha (x5) */
 	int force_var;      /* pruebas: 1..N fuerza esa variacion; 0 = normal */
 	bool replay;        /* repetida desde el historial: no cuenta en metas */
 	uint64_t time_ns;

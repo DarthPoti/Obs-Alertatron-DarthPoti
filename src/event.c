@@ -9,7 +9,9 @@ const char *alt_kind_name(enum alt_kind k)
 						"raid", "redemption", "hypetrain", "charity", "shoutout",
 						"powerup", "autoreward", "hypetrainend", "pollbegin",
 						"pollend", "predictionbegin", "predictionend", "goalend",
-						"adbreak"};
+						"adbreak", "kicks", "superchat", "supersticker", "member",
+						"membermilestone", "membergift", "gift", "share", "like",
+						"join", "treasure", "streamon"};
 	return k < ALT_KIND_COUNT ? n[k] : "?";
 }
 

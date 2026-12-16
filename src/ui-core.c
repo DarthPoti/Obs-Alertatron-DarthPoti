@@ -12,6 +12,7 @@
 #include "alerts.h"
 #include "config.h"
 #include "twitch.h"
+#include "plat.h"
 
 #define SOURCE_ID "alertatron_alerts"
 
@@ -114,7 +115,23 @@ static void c_test(int p, int k, int var)
 	ev.months = 12;
 	ev.tier = 1;
 	snprintf(ev.detail, sizeof(ev.detail), "%s", obs_module_text("Prueba.Detalle"));
-	if (k == ALT_BITS || k == ALT_RESUB || k == ALT_REDEMPTION)
+	switch (k) {
+	case ALT_KICKS: ev.amount = 100; snprintf(ev.detail, sizeof(ev.detail), "%s", "Hype"); break;
+	case ALT_SUPERCHAT:
+	case ALT_SUPERSTICKER: ev.amount = 5; snprintf(ev.detail, sizeof(ev.detail), "%s", "5,00 €"); break;
+	case ALT_MEMBER: snprintf(ev.detail, sizeof(ev.detail), "%s", obs_module_text("Prueba.Nivel")); break;
+	case ALT_GIFT:
+		ev.amount = 299;
+		ev.count = 1;
+		snprintf(ev.detail, sizeof(ev.detail), "%s", p == ALT_TIKTOK ? "Rosa x5" : "Joyas");
+		break;
+	case ALT_LIKE: ev.amount = 100; break;
+	case ALT_TREASURE: ev.amount = 200; break;
+	case ALT_STREAM_ON: snprintf(ev.detail, sizeof(ev.detail), "%s", obs_module_text("Prueba.Titulo")); break;
+	default: break;
+	}
+	if (k == ALT_BITS || k == ALT_RESUB || k == ALT_REDEMPTION || k == ALT_SUPERCHAT || k == ALT_MEMBER_MILESTONE ||
+	    k == ALT_KICKS)
 		snprintf(ev.message, sizeof(ev.message), "%s", obs_module_text("Prueba.Mensaje"));
 	if (var > 0 && var <= ALT_MAX_VARIATIONS) {
 		/* datos que cumplen la condicion, para que el texto cuadre */
@@ -192,25 +209,52 @@ static bool c_status(int p, char *out, size_t n)
 {
 	if (p == ALT_TWITCH)
 		return alt_twitch_status(out, n);
-	snprintf(out, n, "%s", obs_module_text("Cuenta.Proximamente"));
-	return false;
+	return alt_plat_status((enum alt_platform)p, out, n);
 }
 
 static bool c_connected(int p)
 {
-	return p == ALT_TWITCH && alt_twitch_connected();
+	if (p == ALT_TWITCH)
+		return alt_twitch_connected();
+	return alt_plat_connected((enum alt_platform)p);
+}
+
+static bool c_active(int p)
+{
+	if (p == ALT_TWITCH)
+		return alt_twitch_connected();
+	return alt_plat_active((enum alt_platform)p);
 }
 
 static void c_login(int p)
 {
 	if (p == ALT_TWITCH)
 		alt_twitch_login();
+	else
+		alt_plat_connect((enum alt_platform)p);
 }
 
 static void c_logout(int p)
 {
 	if (p == ALT_TWITCH)
 		alt_twitch_logout();
+	else
+		alt_plat_disconnect((enum alt_platform)p);
+}
+
+static void c_label_on(int p, int k, char *out, size_t n)
+{
+	snprintf(out, n, "%s", alt_kind_label_on((enum alt_platform)(p & 3), (enum alt_kind)k));
+}
+
+static void c_plat_get(int p, int f, char *out, size_t n)
+{
+	alt_plat_get((enum alt_platform)p, f, out, n);
+}
+
+static void c_plat_set(int p, int f, const char *v)
+{
+	alt_plat_set((enum alt_platform)p, f, v);
 }
 
 static bool count_cb(void *data, obs_source_t *src)
@@ -354,6 +398,7 @@ const struct alt_core_api *alt_core_api_get(void)
 		c_template,  c_test,      c_skip,   c_set_paused, c_paused, c_queued,  c_hcount,
 		c_hrow,      c_hreplay,   c_hclear, c_status,  c_connected, c_login,   c_logout,
 		c_source_count, c_add_source, c_text, c_var_cond, c_auto_source, c_dock_first, c_character, c_data_path,
+		c_label_on, c_plat_get, c_plat_set, c_active,
 	};
 	return &api;
 }

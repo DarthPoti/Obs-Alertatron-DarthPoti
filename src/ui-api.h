@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-#define ALT_UI_ABI 2
+#define ALT_UI_ABI 3
 
 struct alt_history_row {
 	int platform, kind;
@@ -70,6 +70,12 @@ struct alt_core_api {
 	bool (*character_at)(int i, char *id, size_t idn, char *name, size_t namen);
 	/* ruta absoluta de un archivo de data/ del plugin */
 	bool (*data_path)(const char *rel, char *out, size_t n);
+	/* ABI 3: Kick, YouTube y TikTok */
+	void (*kind_label_on)(int platform, int kind, char *out, size_t n);
+	/* campo 0 = canal (Kick/YouTube) o direccion de TikFinity; 1 = clave de Google */
+	void (*plat_get)(int platform, int field, char *out, size_t n);
+	void (*plat_set)(int platform, int field, const char *value);
+	bool (*account_active)(int platform); /* conectada por el usuario (aunque espere) */
 };
 
 #if defined(_WIN32) && defined(CT_GUIDE_DLL)

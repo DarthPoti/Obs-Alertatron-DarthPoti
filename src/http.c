@@ -8,7 +8,7 @@
 #include <string.h>
 #include <stdbool.h>
 
-#define MAX_RESPONSE (1024 * 1024)
+#define MAX_RESPONSE (8 * 1024 * 1024) /* paginas de YouTube ~1,5 MB */
 
 char *alt_url_encode(const char *s)
 {

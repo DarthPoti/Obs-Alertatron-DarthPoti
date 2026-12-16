@@ -13,6 +13,7 @@
 #include "version.h"
 #include "config.h"
 #include "twitch.h"
+#include "plat.h"
 #include "qtbridge.h"
 #include "guide.h"
 #include "updater.h"
@@ -99,6 +100,7 @@ void obs_module_post_load(void)
 {
 	alt_twitch_init();
 	alt_apply_enabled();
+	alt_plats_init();
 	alt_menu_add(obs_module_text("Menu.Panel"), obs_module_text("Menu.PanelPlano"), -1, open_panel, NULL);
 	alt_qt_dock_add();
 	if (!getenv("ALERTATRON_ABRIR_PANEL"))
@@ -118,5 +120,6 @@ void obs_module_unload(void)
 	alertatron_updater_shutdown();
 	alt_twitch_shutdown();
 	alt_eventsub_stop();
+	alt_plats_shutdown();
 	alt_alerts_shutdown();
 }

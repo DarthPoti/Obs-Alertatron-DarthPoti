@@ -2,3 +2,6 @@ build/
 *.o
 *.so
 *.dll
+rele/.dev.vars
+rele/.wrangler/
+rele/node_modules/

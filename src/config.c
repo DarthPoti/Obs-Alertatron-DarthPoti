@@ -17,8 +17,20 @@ static struct alt_alert_cfg cfg[ALT_PLATFORMS][ALT_KIND_COUNT];
 
 bool alt_kind_supported(enum alt_platform p, enum alt_kind k)
 {
-	/* Fase 1: Twitch. Kick, YouTube y TikTok se anaden en sus versiones. */
-	return p == ALT_TWITCH && k < ALT_KIND_COUNT;
+	switch (p) {
+	case ALT_TWITCH:
+		return k <= ALT_AD_BREAK;
+	case ALT_KICK: /* lo que Kick manda por webhook (no tiene raids) */
+		return k == ALT_FOLLOW || k == ALT_SUB || k == ALT_RESUB || k == ALT_SUB_GIFT || k == ALT_KICKS ||
+		       k == ALT_REDEMPTION || k == ALT_STREAM_ON;
+	case ALT_YOUTUBE: /* lo que sale en el chat publico del directo */
+		return k == ALT_SUPERCHAT || k == ALT_SUPERSTICKER || k == ALT_MEMBER || k == ALT_MEMBER_MILESTONE ||
+		       k == ALT_MEMBER_GIFT || k == ALT_GIFT;
+	case ALT_TIKTOK: /* lo que reenvia TikFinity */
+		return k == ALT_FOLLOW || k == ALT_SUB || k == ALT_GIFT || k == ALT_SHARE || k == ALT_LIKE ||
+		       k == ALT_JOIN || k == ALT_TREASURE;
+	}
+	return false;
 }
 
 const char *alt_kind_label(enum alt_kind k)
@@ -26,6 +38,18 @@ const char *alt_kind_label(enum alt_kind k)
 	char key[64];
 	snprintf(key, sizeof(key), "Evento.%s", alt_kind_name(k));
 	return T_(key);
+}
+
+/* Nombre del evento en esa plataforma (en Kick y TikTok algunos cambian:
+ * "Canje de recompensa", "Suscripción renovada"...) */
+const char *alt_kind_label_on(enum alt_platform p, enum alt_kind k)
+{
+	char key[80];
+	snprintf(key, sizeof(key), "Evento.%s.%s", alt_platform_name(p), alt_kind_name(k));
+	const char *t = T_(key);
+	if (t && strcmp(t, key) != 0)
+		return t;
+	return alt_kind_label(k);
 }
 
 static void set_look(struct alt_look *l, const char *title, const char *text)
@@ -62,11 +86,33 @@ static void defaults(void)
 			case ALT_PREDICTION_END:
 			case ALT_GOAL_END: text = "{detalle}"; break;
 			case ALT_AD_BREAK: text = T_("Texto.anuncios"); break;
+			case ALT_KICKS: text = T_("Texto.kicks"); break;
+			case ALT_SUPERCHAT:
+			case ALT_SUPERSTICKER: text = "{usuario} · {detalle}"; break;
+			case ALT_MEMBER: text = "{usuario}"; break;
+			case ALT_MEMBER_MILESTONE: text = "{usuario} · {meses}"; break;
+			case ALT_MEMBER_GIFT: text = T_("Texto.membergift"); break;
+			case ALT_GIFT: text = T_("Texto.gift"); break;
+			case ALT_LIKE: text = T_("Texto.like"); break;
+			case ALT_TREASURE: text = T_("Texto.treasure"); break;
+			case ALT_STREAM_ON: text = "{detalle}"; break;
 			default: break;
 			}
-			set_look(&c->look, T_(key), text);
-			/* De serie: las alertas clasicas activadas, el resto no */
-			c->enabled = k <= ALT_SHOUTOUT && k != ALT_CHARITY;
+			/* titulo propio de la plataforma si lo hay (Titulo.Kick.resub...) */
+			char pkey[80];
+			snprintf(pkey, sizeof(pkey), "Titulo.%s.%s", alt_platform_name((enum alt_platform)p),
+				 alt_kind_name((enum alt_kind)k));
+			const char *pt = T_(pkey);
+			set_look(&c->look, pt && strcmp(pt, pkey) != 0 ? pt : T_(key), text);
+			/* De serie: las alertas clasicas activadas, el resto no. En
+			 * TikTok los "me gusta" y las entradas son muchisimos: apagados. */
+			if (k <= ALT_AD_BREAK)
+				c->enabled = k <= ALT_SHOUTOUT && k != ALT_CHARITY;
+			else
+				c->enabled = k != ALT_LIKE && k != ALT_JOIN && k != ALT_STREAM_ON;
+			/* minimos razonables donde hay avalanchas */
+			if (k == ALT_LIKE)
+				c->min_amount = 50;
 		}
 }
 
@@ -266,7 +312,9 @@ bool alt_kind_has_amount(enum alt_kind k)
 {
 	return k == ALT_SUB_GIFT || k == ALT_BITS || k == ALT_RAID || k == ALT_SHOUTOUT || k == ALT_REDEMPTION ||
 	       k == ALT_HYPE_TRAIN || k == ALT_HYPE_TRAIN_END || k == ALT_CHARITY || k == ALT_POWERUP ||
-	       k == ALT_AUTO_REWARD || k == ALT_GOAL_END || k == ALT_AD_BREAK;
+	       k == ALT_AUTO_REWARD || k == ALT_GOAL_END || k == ALT_AD_BREAK || k == ALT_KICKS ||
+	       k == ALT_SUPERCHAT || k == ALT_SUPERSTICKER || k == ALT_MEMBER_GIFT || k == ALT_GIFT ||
+	       k == ALT_LIKE || k == ALT_TREASURE;
 }
 
 bool alt_var_cond_supported(enum alt_kind k, int cond)
@@ -280,7 +328,7 @@ bool alt_var_cond_supported(enum alt_kind k, int cond)
 	case ALT_VC_TIER:
 		return k == ALT_SUB || k == ALT_RESUB || k == ALT_SUB_GIFT;
 	case ALT_VC_MONTHS:
-		return k == ALT_RESUB;
+		return k == ALT_RESUB || k == ALT_MEMBER_MILESTONE;
 	}
 	return false;
 }

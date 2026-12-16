@@ -1,0 +1,24 @@
+# Alertatron by DarthPoti - rele de Kick (Cloudflare Workers + Durable Objects)
+# Kick solo entrega los eventos por webhook a una URL publica: este rele los
+# recibe, comprueba la firma de Kick y los reparte por WebSocket a cada OBS.
+name = "alertatron-rele"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+routes = [{ pattern = "alertatron.codepoti.com", custom_domain = true }]
+
+[[durable_objects.bindings]]
+name = "CANAL"
+class_name = "Canal"
+
+[[durable_objects.bindings]]
+name = "KICKAPP"
+class_name = "KickApp"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Canal", "KickApp"]
+
+# Secretos (no van aqui): KICK_CLIENT_ID y KICK_CLIENT_SECRET, los pone el
+# workflow con "wrangler secret put" desde los Secrets del repositorio.

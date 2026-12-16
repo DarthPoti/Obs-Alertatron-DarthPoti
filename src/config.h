@@ -56,6 +56,7 @@ void alt_config_set(enum alt_platform p, enum alt_kind k, const struct alt_alert
 bool alt_kind_supported(enum alt_platform p, enum alt_kind k);
 /* Nombre visible del evento, traducido */
 const char *alt_kind_label(enum alt_kind k);
+const char *alt_kind_label_on(enum alt_platform p, enum alt_kind k);
 
 bool alt_kind_has_amount(enum alt_kind k);
 /* Que condiciones de variacion tienen sentido en cada evento */

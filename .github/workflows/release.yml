@@ -76,6 +76,7 @@ jobs:
       - name: Pruebas
         run: |
           gcc -std=gnu11 -I/usr/include/obs tests/variaciones_test.c src/config.c src/event.c -o vt -lobs && ./vt
+          gcc -std=gnu11 -I/usr/include/obs tests/plataformas_test.c src/kick.c src/tiktok.c src/youtube.c src/plat.c src/config.c src/alerts.c src/event.c src/http.c src/ws.c -o pt -lobs -lcurl -lpthread -lm && ./pt
       - name: Compilar
         run: scripts/build-linux.sh
       - uses: actions/upload-artifact@v4
