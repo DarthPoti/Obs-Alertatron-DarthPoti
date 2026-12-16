@@ -20,6 +20,7 @@
 
 struct alt_plat_run {
 	enum alt_platform p;
+	int acc;
 	char field[NFIELDS][512];
 	volatile long stop;
 	volatile long connected;
@@ -28,19 +29,39 @@ struct alt_plat_run {
 	long refs;
 	char seen[SEEN][80];
 	int seen_pos;
+	char channel[64]; /* nombre del canal para {cuenta} (lo pone cada plataforma) */
 };
 
 static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
-static struct alt_plat_run *g_run[NPLAT];
-static bool g_active[NPLAT];
-static char g_field[NPLAT][NFIELDS][512];
-static enum alt_plat_state g_state[NPLAT];
-static char g_key[NPLAT][64];
-static char g_arg[NPLAT][256];
+#define NACC ALT_MAX_ACCOUNTS
+static struct alt_plat_run *g_run[NPLAT][NACC];
+static bool g_active[NPLAT][NACC];
+static char g_field[NPLAT][NACC][NFIELDS][512];
+static enum alt_plat_state g_state[NPLAT][NACC];
+static char g_key[NPLAT][NACC][64];
+static char g_arg[NPLAT][NACC][256];
 
 static const char *json_name[NPLAT] = {"twitch", "kick", "youtube", "tiktok"};
 
 /* ---------- ajustes (plataformas.json) ---------- */
+
+/* Cuenta 1 en el nivel de arriba (como en la rc.1); las demas en "cuentas" */
+static void acc_to(obs_data_t *d, int p, int acc)
+{
+	obs_data_set_bool(d, "activa", g_active[p][acc]);
+	obs_data_set_string(d, "canal", g_field[p][acc][ALT_PF_CHANNEL]);
+	if (p == ALT_YOUTUBE)
+		obs_data_set_string(d, "clave", g_field[p][acc][ALT_PF_KEY]);
+}
+
+static void acc_from(obs_data_t *d, int p, int acc)
+{
+	g_active[p][acc] = obs_data_get_bool(d, "activa");
+	const char *c = obs_data_get_string(d, "canal");
+	if (c && *c)
+		snprintf(g_field[p][acc][ALT_PF_CHANNEL], 512, "%s", c);
+	snprintf(g_field[p][acc][ALT_PF_KEY], 512, "%s", obs_data_get_string(d, "clave"));
+}
 
 static void save(void)
 {
@@ -48,10 +69,16 @@ static void save(void)
 	pthread_mutex_lock(&g_mtx);
 	for (int p = ALT_KICK; p < NPLAT; p++) {
 		obs_data_t *d = obs_data_create();
-		obs_data_set_bool(d, "activa", g_active[p]);
-		obs_data_set_string(d, "canal", g_field[p][ALT_PF_CHANNEL]);
-		if (p == ALT_YOUTUBE)
-			obs_data_set_string(d, "clave", g_field[p][ALT_PF_KEY]);
+		acc_to(d, p, 0);
+		obs_data_array_t *arr = obs_data_array_create();
+		for (int acc = 1; acc < NACC; acc++) {
+			obs_data_t *e = obs_data_create();
+			acc_to(e, p, acc);
+			obs_data_array_push_back(arr, e);
+			obs_data_release(e);
+		}
+		obs_data_set_array(d, "cuentas", arr);
+		obs_data_array_release(arr);
 		obs_data_set_obj(root, json_name[p], d);
 		obs_data_release(d);
 	}
@@ -74,16 +101,20 @@ static void load(void)
 	obs_data_t *root = path ? obs_data_create_from_json_file_safe(path, "bak") : NULL;
 	bfree(path);
 	pthread_mutex_lock(&g_mtx);
-	snprintf(g_field[ALT_TIKTOK][ALT_PF_CHANNEL], 512, "127.0.0.1:21213");
+	for (int acc = 0; acc < NACC; acc++)
+		snprintf(g_field[ALT_TIKTOK][acc][ALT_PF_CHANNEL], 512, "127.0.0.1:21213");
 	for (int p = ALT_KICK; root && p < NPLAT; p++) {
 		obs_data_t *d = obs_data_get_obj(root, json_name[p]);
 		if (!d)
 			continue;
-		g_active[p] = obs_data_get_bool(d, "activa");
-		const char *c = obs_data_get_string(d, "canal");
-		if (c && *c)
-			snprintf(g_field[p][ALT_PF_CHANNEL], 512, "%s", c);
-		snprintf(g_field[p][ALT_PF_KEY], 512, "%s", obs_data_get_string(d, "clave"));
+		acc_from(d, p, 0);
+		obs_data_array_t *arr = obs_data_get_array(d, "cuentas");
+		for (size_t i = 0; i < obs_data_array_count(arr) && i + 1 < NACC; i++) {
+			obs_data_t *e = obs_data_array_item(arr, i);
+			acc_from(e, p, (int)i + 1);
+			obs_data_release(e);
+		}
+		obs_data_array_release(arr);
 		obs_data_release(d);
 	}
 	pthread_mutex_unlock(&g_mtx);
@@ -115,10 +146,9 @@ static void *thread_main(void *param)
 	return NULL;
 }
 
-static void stop_locked(enum alt_platform p, struct alt_plat_run **out)
+static bool ok_pa(int p, int acc)
 {
-	*out = g_run[p];
-	g_run[p] = NULL;
+	return p > ALT_TWITCH && p < NPLAT && acc >= 0 && acc < NACC;
 }
 
 static void stop_run(struct alt_plat_run *r)
@@ -132,27 +162,27 @@ static void stop_run(struct alt_plat_run *r)
 	run_release(r);
 }
 
-static void start(enum alt_platform p)
+static void start(int p, int acc)
 {
-	struct alt_plat_run *old = NULL;
 	struct alt_plat_run *r = bzalloc(sizeof(*r));
-	r->p = p;
+	r->p = (enum alt_platform)p;
+	r->acc = acc;
 	r->refs = 2; /* el hilo + g_run */
 	pthread_mutex_init(&r->ws_mtx, NULL);
 	pthread_mutex_lock(&g_mtx);
-	stop_locked(p, &old);
-	memcpy(r->field, g_field[p], sizeof(r->field));
-	g_state[p] = ALT_PS_CONNECTING;
-	snprintf(g_key[p], sizeof(g_key[p]), "Estado.Conectando");
-	g_arg[p][0] = 0;
-	g_run[p] = r;
+	struct alt_plat_run *old = g_run[p][acc];
+	memcpy(r->field, g_field[p][acc], sizeof(r->field));
+	g_state[p][acc] = ALT_PS_CONNECTING;
+	snprintf(g_key[p][acc], sizeof(g_key[p][acc]), "Estado.Conectando");
+	g_arg[p][acc][0] = 0;
+	g_run[p][acc] = r;
 	pthread_mutex_unlock(&g_mtx);
 	stop_run(old);
 	pthread_t th;
 	if (pthread_create(&th, NULL, thread_main, r) != 0) {
 		pthread_mutex_lock(&g_mtx);
-		if (g_run[p] == r)
-			g_run[p] = NULL;
+		if (g_run[p][acc] == r)
+			g_run[p][acc] = NULL;
 		pthread_mutex_unlock(&g_mtx);
 		pthread_mutex_destroy(&r->ws_mtx);
 		bfree(r);
@@ -164,82 +194,83 @@ static void start(enum alt_platform p)
 void alt_plats_init(void)
 {
 	load();
-	for (int p = ALT_KICK; p < NPLAT; p++) {
-		bool on;
-		pthread_mutex_lock(&g_mtx);
-		on = g_active[p] && g_field[p][ALT_PF_CHANNEL][0];
-		pthread_mutex_unlock(&g_mtx);
-		if (on)
-			start((enum alt_platform)p);
-	}
+	for (int p = ALT_KICK; p < NPLAT; p++)
+		for (int acc = 0; acc < NACC; acc++) {
+			pthread_mutex_lock(&g_mtx);
+			bool on = g_active[p][acc] && g_field[p][acc][ALT_PF_CHANNEL][0];
+			pthread_mutex_unlock(&g_mtx);
+			if (on)
+				start(p, acc);
+		}
 }
 
 void alt_plats_shutdown(void)
 {
-	for (int p = ALT_KICK; p < NPLAT; p++) {
-		struct alt_plat_run *r;
-		pthread_mutex_lock(&g_mtx);
-		stop_locked((enum alt_platform)p, &r);
-		pthread_mutex_unlock(&g_mtx);
-		stop_run(r);
-	}
+	for (int p = ALT_KICK; p < NPLAT; p++)
+		for (int acc = 0; acc < NACC; acc++) {
+			pthread_mutex_lock(&g_mtx);
+			struct alt_plat_run *r = g_run[p][acc];
+			g_run[p][acc] = NULL;
+			pthread_mutex_unlock(&g_mtx);
+			stop_run(r);
+		}
 }
 
-void alt_plat_connect(enum alt_platform p)
+void alt_plat_connect(enum alt_platform p, int acc)
 {
-	if (p <= ALT_TWITCH || p >= NPLAT)
+	if (!ok_pa(p, acc))
 		return;
 	pthread_mutex_lock(&g_mtx);
-	bool has = g_field[p][ALT_PF_CHANNEL][0] != 0;
-	g_active[p] = has;
+	bool has = g_field[p][acc][ALT_PF_CHANNEL][0] != 0;
+	g_active[p][acc] = has;
 	if (!has) {
-		g_state[p] = ALT_PS_ERROR;
-		snprintf(g_key[p], sizeof(g_key[p]), "Estado.FaltaCanal");
+		g_state[p][acc] = ALT_PS_ERROR;
+		snprintf(g_key[p][acc], sizeof(g_key[p][acc]), "Estado.FaltaCanal");
 	}
 	pthread_mutex_unlock(&g_mtx);
 	save();
 	if (has)
-		start(p);
+		start(p, acc);
 }
 
-void alt_plat_disconnect(enum alt_platform p)
+void alt_plat_disconnect(enum alt_platform p, int acc)
 {
-	if (p <= ALT_TWITCH || p >= NPLAT)
+	if (!ok_pa(p, acc))
 		return;
-	struct alt_plat_run *r;
 	pthread_mutex_lock(&g_mtx);
-	g_active[p] = false;
-	stop_locked(p, &r);
-	g_state[p] = ALT_PS_STOPPED;
-	g_key[p][0] = g_arg[p][0] = 0;
+	g_active[p][acc] = false;
+	struct alt_plat_run *r = g_run[p][acc];
+	g_run[p][acc] = NULL;
+	g_state[p][acc] = ALT_PS_STOPPED;
+	g_key[p][acc][0] = g_arg[p][acc][0] = 0;
 	pthread_mutex_unlock(&g_mtx);
 	stop_run(r);
 	save();
 }
 
-bool alt_plat_active(enum alt_platform p)
+bool alt_plat_active(enum alt_platform p, int acc)
 {
-	if (p <= ALT_TWITCH || p >= NPLAT)
+	if (!ok_pa(p, acc))
 		return false;
 	pthread_mutex_lock(&g_mtx);
-	bool a = g_active[p];
+	bool a = g_active[p][acc];
 	pthread_mutex_unlock(&g_mtx);
 	return a;
 }
 
-bool alt_plat_connected(enum alt_platform p)
+bool alt_plat_connected(enum alt_platform p, int acc)
 {
-	if (p <= ALT_TWITCH || p >= NPLAT)
+	if (!ok_pa(p, acc))
 		return false;
 	pthread_mutex_lock(&g_mtx);
-	bool c = g_run[p] && g_run[p]->connected;
+	bool c = g_run[p][acc] && g_run[p][acc]->connected;
 	pthread_mutex_unlock(&g_mtx);
 	return c;
 }
 
-bool alt_plat_status(enum alt_platform p, char *out, size_t n)
+bool alt_plat_status(enum alt_platform p, int acc, char *out, size_t n)
 {
-	if (p <= ALT_TWITCH || p >= NPLAT) {
+	if (!ok_pa(p, acc)) {
 		snprintf(out, n, "%s", "");
 		return false;
 	}
@@ -247,10 +278,10 @@ bool alt_plat_status(enum alt_platform p, char *out, size_t n)
 	enum alt_plat_state st;
 	bool active;
 	pthread_mutex_lock(&g_mtx);
-	st = g_state[p];
-	active = g_active[p];
-	snprintf(key, sizeof(key), "%s", g_key[p]);
-	snprintf(arg, sizeof(arg), "%s", g_arg[p]);
+	st = g_state[p][acc];
+	active = g_active[p][acc];
+	snprintf(key, sizeof(key), "%s", g_key[p][acc]);
+	snprintf(arg, sizeof(arg), "%s", g_arg[p][acc]);
 	pthread_mutex_unlock(&g_mtx);
 	if (!active && st != ALT_PS_ERROR) {
 		char k[64];
@@ -270,14 +301,14 @@ bool alt_plat_status(enum alt_platform p, char *out, size_t n)
 	return st == ALT_PS_ERROR || st == ALT_PS_WAITING;
 }
 
-void alt_plat_get(enum alt_platform p, int field, char *out, size_t n)
+void alt_plat_get(enum alt_platform p, int acc, int field, char *out, size_t n)
 {
-	if (p <= ALT_TWITCH || p >= NPLAT || field < 0 || field >= NFIELDS) {
+	if (!ok_pa(p, acc) || field < 0 || field >= NFIELDS) {
 		snprintf(out, n, "%s", "");
 		return;
 	}
 	pthread_mutex_lock(&g_mtx);
-	snprintf(out, n, "%s", g_field[p][field]);
+	snprintf(out, n, "%s", g_field[p][acc][field]);
 	pthread_mutex_unlock(&g_mtx);
 }
 
@@ -291,24 +322,24 @@ static void trim_copy(char *dst, size_t n, const char *src)
 		dst[--l] = 0;
 }
 
-void alt_plat_set(enum alt_platform p, int field, const char *value)
+void alt_plat_set(enum alt_platform p, int acc, int field, const char *value)
 {
-	if (p <= ALT_TWITCH || p >= NPLAT || field < 0 || field >= NFIELDS)
+	if (!ok_pa(p, acc) || field < 0 || field >= NFIELDS)
 		return;
 	char v[512];
 	trim_copy(v, sizeof(v), value ? value : "");
 	if (p == ALT_TIKTOK && field == ALT_PF_CHANNEL && !v[0])
 		snprintf(v, sizeof(v), "127.0.0.1:21213");
 	pthread_mutex_lock(&g_mtx);
-	bool changed = strcmp(g_field[p][field], v) != 0;
-	snprintf(g_field[p][field], 512, "%s", v);
-	bool restart = changed && g_active[p];
+	bool changed = strcmp(g_field[p][acc][field], v) != 0;
+	snprintf(g_field[p][acc][field], 512, "%s", v);
+	bool restart = changed && g_active[p][acc];
 	pthread_mutex_unlock(&g_mtx);
 	if (!changed)
 		return;
 	save();
 	if (restart)
-		start(p);
+		start(p, acc);
 }
 
 /* ---------- para los hilos ---------- */
@@ -329,10 +360,10 @@ void alt_plat_state(struct alt_plat_run *r, enum alt_plat_state st, const char *
 {
 	os_atomic_set_long(&r->connected, st == ALT_PS_CONNECTED);
 	pthread_mutex_lock(&g_mtx);
-	if (g_run[r->p] == r) { /* un hilo viejo ya no cambia el estado */
-		g_state[r->p] = st;
-		snprintf(g_key[r->p], sizeof(g_key[r->p]), "%s", key ? key : "");
-		snprintf(g_arg[r->p], sizeof(g_arg[r->p]), "%s", arg ? arg : "");
+	if (g_run[r->p][r->acc] == r) { /* un hilo viejo ya no cambia el estado */
+		g_state[r->p][r->acc] = st;
+		snprintf(g_key[r->p][r->acc], sizeof(g_key[0][0]), "%s", key ? key : "");
+		snprintf(g_arg[r->p][r->acc], sizeof(g_arg[0][0]), "%s", arg ? arg : "");
 	}
 	pthread_mutex_unlock(&g_mtx);
 }
@@ -367,6 +398,11 @@ void alt_plat_emit(struct alt_plat_run *r, struct alt_event *ev)
 		r->seen_pos = (r->seen_pos + 1) % SEEN;
 	}
 	ev->platform = r->p;
+	ev->account = r->acc;
+	if (!ev->channel[0]) {
+		const char *c = r->channel[0] ? r->channel : r->p == ALT_TIKTOK ? "" : r->field[ALT_PF_CHANNEL];
+		snprintf(ev->channel, sizeof(ev->channel), "%.63s", c);
+	}
 	ev->time_ns = os_gettime_ns();
 	alt_alerts_push(ev);
 }
@@ -404,4 +440,9 @@ long long alt_json_int(void *data, const char *key)
 	if (!v)
 		v = (long long)obs_data_get_double(d, key);
 	return v;
+}
+
+void alt_plat_set_channel(struct alt_plat_run *r, const char *name)
+{
+	snprintf(r->channel, sizeof(r->channel), "%s", name ? name : "");
 }

@@ -28,15 +28,16 @@ enum alt_plat_state {
 void alt_plats_init(void);     /* carga ajustes y conecta las que estaban activas */
 void alt_plats_shutdown(void); /* para todo sin esperar */
 
-void alt_plat_connect(enum alt_platform p);
-void alt_plat_disconnect(enum alt_platform p);
-bool alt_plat_active(enum alt_platform p);    /* el usuario la tiene conectada */
-bool alt_plat_connected(enum alt_platform p); /* recibe eventos ahora mismo */
+/* acc = cuenta 0..ALT_MAX_ACCOUNTS-1 de esa plataforma */
+void alt_plat_connect(enum alt_platform p, int acc);
+void alt_plat_disconnect(enum alt_platform p, int acc);
+bool alt_plat_active(enum alt_platform p, int acc);    /* el usuario la tiene conectada */
+bool alt_plat_connected(enum alt_platform p, int acc); /* recibe eventos ahora mismo */
 /* Texto de estado; true si es un aviso */
-bool alt_plat_status(enum alt_platform p, char *out, size_t n);
+bool alt_plat_status(enum alt_platform p, int acc, char *out, size_t n);
 
-void alt_plat_get(enum alt_platform p, int field, char *out, size_t n);
-void alt_plat_set(enum alt_platform p, int field, const char *value); /* guarda y reconecta si hace falta */
+void alt_plat_get(enum alt_platform p, int acc, int field, char *out, size_t n);
+void alt_plat_set(enum alt_platform p, int acc, int field, const char *value); /* guarda y reconecta si hace falta */
 
 /* ---- para los hilos de cada plataforma ---- */
 struct alt_plat_run;
@@ -49,6 +50,8 @@ void alt_plat_set_ws(struct alt_plat_run *r, alt_ws_t *ws);
 /* Rellena hora y plataforma, quita repetidos por id y lo pone en la cola */
 void alt_plat_emit(struct alt_plat_run *r, struct alt_event *ev);
 const char *alt_plat_field(struct alt_plat_run *r, int field);
+/* Nombre del canal para la variable {cuenta} */
+void alt_plat_set_channel(struct alt_plat_run *r, const char *name);
 
 void alt_run_kick(struct alt_plat_run *r);
 void alt_run_youtube(struct alt_plat_run *r);

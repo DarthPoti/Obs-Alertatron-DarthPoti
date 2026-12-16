@@ -14,12 +14,14 @@ void alt_twitch_shutdown(void);
 
 /* Empieza a conectar la cuenta: pide un codigo a Twitch y abre el navegador
  * en twitch.tv/activate. */
-void alt_twitch_login(void);
-void alt_twitch_logout(void);
-bool alt_twitch_connected(void);
+/* account = 0..ALT_MAX_ACCOUNTS-1 */
+void alt_twitch_login(int account);
+void alt_twitch_logout(int account);
+bool alt_twitch_connected(int account);
+void alt_twitch_name(int account, char *out, size_t n);
 
 /* Texto de estado para los ajustes. Devuelve true si es un aviso. */
-bool alt_twitch_status(char *out, size_t size);
+bool alt_twitch_status(int account, char *out, size_t size);
 
 /* Eventos elegidos (casillas); arranca o reinicia EventSub si cambia. */
 void alt_twitch_set_enabled(const bool *enabled_kinds);

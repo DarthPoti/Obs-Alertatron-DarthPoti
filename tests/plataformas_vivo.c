@@ -33,22 +33,22 @@ int main(int argc, char **argv)
 	alt_alerts_init();
 	alt_config_load();
 	alt_plats_init();
-	alt_plat_set(ALT_KICK, ALT_PF_CHANNEL, "https://kick.com/DarthPoti");
-	alt_plat_connect(ALT_KICK);
-	alt_plat_set(ALT_TIKTOK, ALT_PF_CHANNEL, "");
-	alt_plat_connect(ALT_TIKTOK);
+	alt_plat_set(ALT_KICK, 0, ALT_PF_CHANNEL, "https://kick.com/DarthPoti");
+	alt_plat_connect(ALT_KICK, 0);
+	alt_plat_set(ALT_TIKTOK, 0, ALT_PF_CHANNEL, "");
+	alt_plat_connect(ALT_TIKTOK, 0);
 	if (argc > 1 && *argv[1]) {
-		alt_plat_set(ALT_YOUTUBE, ALT_PF_CHANNEL, argv[1]);
-		alt_plat_connect(ALT_YOUTUBE);
+		alt_plat_set(ALT_YOUTUBE, 0, ALT_PF_CHANNEL, argv[1]);
+		alt_plat_connect(ALT_YOUTUBE, 0);
 	}
 	for (int t = 0; t < secs; t++) {
 		os_sleep_ms(1000);
 		if (t % 5 == 4)
 			for (int p = 1; p < 4; p++) {
 				char s[512];
-				alt_plat_status((enum alt_platform)p, s, sizeof(s));
+				alt_plat_status((enum alt_platform)p, 0, s, sizeof(s));
 				printf("[%2ds] %-7s %s %s\n", t + 1, alt_platform_name((enum alt_platform)p),
-				       alt_plat_connected((enum alt_platform)p) ? "CONECTADO" : "-", s);
+				       alt_plat_connected((enum alt_platform)p, 0) ? "CONECTADO" : "-", s);
 			}
 	}
 	printf("Historial (%zu):\n", alt_history_count());

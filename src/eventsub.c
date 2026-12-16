@@ -66,7 +66,7 @@ struct run {
 };
 
 static pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
-static struct run *g_run;
+static struct run *g_run[ALT_MAX_ACCOUNTS]; /* una conexion por cuenta */
 static alt_event_cb g_cb;
 static void *g_cb_data;
 static pthread_mutex_t g_cb_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -81,9 +81,12 @@ static void run_release(struct run *r)
 
 static void emit(struct run *r, const struct alt_event *ev)
 {
+	struct alt_event e = *ev;
+	e.account = r->cfg.account;
+	snprintf(e.channel, sizeof(e.channel), "%s", r->cfg.login);
 	pthread_mutex_lock(&g_cb_mtx);
 	if (!r->stop && g_cb)
-		g_cb(ev, g_cb_data);
+		g_cb(&e, g_cb_data);
 	pthread_mutex_unlock(&g_cb_mtx);
 }
 
@@ -462,7 +465,10 @@ static void *thread_main(void *arg)
 
 void alt_eventsub_start(const struct alt_eventsub_config *cfg, alt_event_cb cb, void *data)
 {
-	alt_eventsub_stop();
+	int slot = cfg->account;
+	if (slot < 0 || slot >= ALT_MAX_ACCOUNTS)
+		return;
+	alt_eventsub_stop(slot);
 	struct run *r = bzalloc(sizeof(*r));
 	r->cfg = *cfg;
 	r->refs = 2; /* el hilo + g_run */
@@ -479,15 +485,22 @@ void alt_eventsub_start(const struct alt_eventsub_config *cfg, alt_event_cb cb, 
 	}
 	pthread_detach(th);
 	pthread_mutex_lock(&g_mtx);
-	g_run = r;
+	g_run[slot] = r;
 	pthread_mutex_unlock(&g_mtx);
 }
 
-void alt_eventsub_stop(void)
+void alt_eventsub_stop(int slot)
 {
+	if (slot < 0) {
+		for (int i = 0; i < ALT_MAX_ACCOUNTS; i++)
+			alt_eventsub_stop(i);
+		return;
+	}
+	if (slot >= ALT_MAX_ACCOUNTS)
+		return;
 	pthread_mutex_lock(&g_mtx);
-	struct run *r = g_run;
-	g_run = NULL;
+	struct run *r = g_run[slot];
+	g_run[slot] = NULL;
 	pthread_mutex_unlock(&g_mtx);
 	if (!r)
 		return;
@@ -496,18 +509,18 @@ void alt_eventsub_stop(void)
 	alt_ws_abort(r->ws);
 	pthread_mutex_unlock(&r->ws_mtx);
 	/* Tras esto el hilo ya no llamara al callback (emit mira r->stop con
-	 * g_cb_mtx cogido) */
+	 * g_cb_mtx cogido): se espera a que acabe uno en curso */
 	pthread_mutex_lock(&g_cb_mtx);
-	g_cb = NULL;
-	g_cb_data = NULL;
 	pthread_mutex_unlock(&g_cb_mtx);
 	run_release(r);
 }
 
-bool alt_eventsub_connected(void)
+bool alt_eventsub_connected(int slot)
 {
+	if (slot < 0 || slot >= ALT_MAX_ACCOUNTS)
+		return false;
 	pthread_mutex_lock(&g_mtx);
-	bool c = g_run && g_run->connected;
+	bool c = g_run[slot] && g_run[slot]->connected;
 	pthread_mutex_unlock(&g_mtx);
 	return c;
 }

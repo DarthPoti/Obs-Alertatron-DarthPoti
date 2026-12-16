@@ -42,6 +42,19 @@ las alertas de TikTok. En YouTube los suscriptores nuevos no salen porque YouTub
 el chat. Kick no tiene raids ni Hype Train. El servidor de Kick solo reenvía los eventos públicos de
 tu canal y no guarda nada.
 
+**Varias cuentas:** cada pestaña admite hasta 4 cuentas (desplegable «Cuenta 1…4»). Las alertas de
+todas salen en la misma cola y con el mismo diseño; la variable `{cuenta}` pone el canal que la recibe.
+
+**YouTube, clave propia (opcional):** sin clave ya funciona. Si quieres un plan B por si YouTube cambia
+su chat público, crea gratis una clave (solo hace falta una cuenta de Google, sin tarjeta):
+1. Entra en [console.cloud.google.com](https://console.cloud.google.com/) y crea un proyecto.
+2. En «APIs y servicios › Biblioteca», activa **YouTube Data API v3**.
+3. En «Credenciales › Crear credenciales › Clave de API», copia la clave.
+4. Pégala en la pestaña YouTube de Alertatron, en «Clave propia de Google».
+
+Cada clave tiene 10.000 unidades al día solo para ti (unas 8 h de directo). Si se agota, Alertatron
+vuelve solo a la lectura pública. La clave no añade suscriptores nuevos: YouTube no los da con una clave.
+
 ## Requisitos
 
 - OBS Studio 30 o posterior (probado en OBS 33).

@@ -6,6 +6,7 @@
 #include <stdbool.h>
 
 #define ALT_TIER_PRIME 4
+#define ALT_MAX_ACCOUNTS 4 /* cuentas por plataforma */
 
 enum alt_platform { ALT_TWITCH, ALT_KICK, ALT_YOUTUBE, ALT_TIKTOK };
 
@@ -57,6 +58,8 @@ struct alt_event {
 	int months;         /* meses acumulados (resub) */
 	int tier;           /* 1, 2, 3 (subs); ALT_TIER_PRIME = sub con Prime */
 	int count;          /* TikTok: regalos de la racha (x5) */
+	int account;        /* 0..ALT_MAX_ACCOUNTS-1: que cuenta de la plataforma */
+	char channel[64];   /* canal de esa cuenta (variable {cuenta}) */
 	int force_var;      /* pruebas: 1..N fuerza esa variacion; 0 = normal */
 	bool replay;        /* repetida desde el historial: no cuenta en metas */
 	uint64_t time_ns;

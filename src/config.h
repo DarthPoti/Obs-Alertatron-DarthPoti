@@ -13,7 +13,7 @@
 struct alt_look {
 	char tpl[32];        /* panel: "tron-escaner", "radar", "expediente", "senal", "hex", "objetivo" */
 	char character[32];  /* personaje animado: "", "poti", "voltio", "rex", "chispa" */
-	char title[160];     /* admite {usuario} {cantidad} {meses} {mensaje} {detalle} {nivel} */
+	char title[160];     /* admite {usuario} {cantidad} {meses} {mensaje} {detalle} {nivel} {cuenta} */
 	char text[256];
 	char image[512];     /* archivo propio (PNG/JPG/GIF/WebM/MOV); "" = el de la plantilla */
 	char sound[512];     /* archivo propio (MP3/OGG/WAV); "" = el de la plantilla */

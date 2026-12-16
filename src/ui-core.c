@@ -180,6 +180,8 @@ static bool c_hrow(int i, struct alt_history_row *r)
 	memset(r, 0, sizeof(*r));
 	r->platform = ev.platform;
 	r->kind = ev.kind;
+	r->account = ev.account;
+	snprintf(r->channel, sizeof(r->channel), "%s", ev.channel);
 	/* time_ns es reloj monotono: se guarda tambien la hora local al llegar */
 	snprintf(r->when, sizeof(r->when), "%s", ev.clock);
 	snprintf(r->user, sizeof(r->user), "%s", ev.user[0] ? ev.user : obs_module_text("Anonimo"));
@@ -205,56 +207,70 @@ static void c_hclear(void)
 	alt_history_clear();
 }
 
-static bool c_status(int p, char *out, size_t n)
+/* hueco = plataforma + 4 * cuenta (ver ALT_UI_SLOT) */
+#define SP(slot) ((enum alt_platform)((slot) & 3))
+#define SA(slot) (((slot) >> 2) & 3)
+
+static bool c_status(int s, char *out, size_t n)
 {
-	if (p == ALT_TWITCH)
-		return alt_twitch_status(out, n);
-	return alt_plat_status((enum alt_platform)p, out, n);
+	if (SP(s) == ALT_TWITCH)
+		return alt_twitch_status(SA(s), out, n);
+	return alt_plat_status(SP(s), SA(s), out, n);
 }
 
-static bool c_connected(int p)
+static bool c_connected(int s)
 {
-	if (p == ALT_TWITCH)
-		return alt_twitch_connected();
-	return alt_plat_connected((enum alt_platform)p);
+	if (SP(s) == ALT_TWITCH)
+		return alt_twitch_connected(SA(s));
+	return alt_plat_connected(SP(s), SA(s));
 }
 
-static bool c_active(int p)
+static bool c_active(int s)
 {
-	if (p == ALT_TWITCH)
-		return alt_twitch_connected();
-	return alt_plat_active((enum alt_platform)p);
+	if (SP(s) == ALT_TWITCH)
+		return alt_twitch_connected(SA(s));
+	return alt_plat_active(SP(s), SA(s));
 }
 
-static void c_login(int p)
+static void c_login(int s)
 {
-	if (p == ALT_TWITCH)
-		alt_twitch_login();
+	if (SP(s) == ALT_TWITCH)
+		alt_twitch_login(SA(s));
 	else
-		alt_plat_connect((enum alt_platform)p);
+		alt_plat_connect(SP(s), SA(s));
 }
 
-static void c_logout(int p)
+static void c_logout(int s)
 {
-	if (p == ALT_TWITCH)
-		alt_twitch_logout();
+	if (SP(s) == ALT_TWITCH)
+		alt_twitch_logout(SA(s));
 	else
-		alt_plat_disconnect((enum alt_platform)p);
+		alt_plat_disconnect(SP(s), SA(s));
 }
 
 static void c_label_on(int p, int k, char *out, size_t n)
 {
-	snprintf(out, n, "%s", alt_kind_label_on((enum alt_platform)(p & 3), (enum alt_kind)k));
+	snprintf(out, n, "%s", alt_kind_label_on(SP(p), (enum alt_kind)k));
 }
 
-static void c_plat_get(int p, int f, char *out, size_t n)
+static void c_plat_get(int s, int f, char *out, size_t n)
 {
-	alt_plat_get((enum alt_platform)p, f, out, n);
+	alt_plat_get(SP(s), SA(s), f, out, n);
 }
 
-static void c_plat_set(int p, int f, const char *v)
+static void c_plat_set(int s, int f, const char *v)
 {
-	alt_plat_set((enum alt_platform)p, f, v);
+	alt_plat_set(SP(s), SA(s), f, v);
+}
+
+static void c_account_name(int s, char *out, size_t n)
+{
+	if (SP(s) == ALT_TWITCH)
+		alt_twitch_name(SA(s), out, n);
+	else if (SP(s) == ALT_TIKTOK)
+		snprintf(out, n, "%s", "");
+	else
+		alt_plat_get(SP(s), SA(s), ALT_PF_CHANNEL, out, n);
 }
 
 static bool count_cb(void *data, obs_source_t *src)
@@ -398,7 +414,7 @@ const struct alt_core_api *alt_core_api_get(void)
 		c_template,  c_test,      c_skip,   c_set_paused, c_paused, c_queued,  c_hcount,
 		c_hrow,      c_hreplay,   c_hclear, c_status,  c_connected, c_login,   c_logout,
 		c_source_count, c_add_source, c_text, c_var_cond, c_auto_source, c_dock_first, c_character, c_data_path,
-		c_label_on, c_plat_get, c_plat_set, c_active,
+		c_label_on, c_plat_get, c_plat_set, c_active, c_account_name,
 	};
 	return &api;
 }

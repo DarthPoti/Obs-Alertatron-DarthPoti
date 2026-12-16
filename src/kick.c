@@ -182,6 +182,8 @@ void alt_run_kick(struct alt_plat_run *r)
 				backoff = 2;
 				const char *aviso = obs_data_get_string(d, "aviso");
 				const char *nombre = obs_data_get_string(d, "canal");
+				const char *visible = obs_data_get_string(d, "nombre");
+				alt_plat_set_channel(r, visible && *visible ? visible : nombre);
 				if (aviso && *aviso) {
 					blog(LOG_WARNING, "[Alertatron] Kick: aviso del rele: %s", aviso);
 					alt_plat_state(r, ALT_PS_WAITING, "Estado.KickAviso", nombre);

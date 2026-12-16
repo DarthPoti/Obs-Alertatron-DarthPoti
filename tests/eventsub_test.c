@@ -28,7 +28,7 @@ int main(int argc, char **argv)
 	int secs = argc > 1 ? atoi(argv[1]) : 22;
 	os_sleep_ms(secs * 1000);
 	uint64_t t0 = os_gettime_ns();
-	alt_eventsub_stop();
+	alt_eventsub_stop(-1);
 	printf("parar tardo %.1f ms\n", (os_gettime_ns() - t0) / 1e6);
 	os_sleep_ms(1500);
 	printf("eventos: %d\n", count);

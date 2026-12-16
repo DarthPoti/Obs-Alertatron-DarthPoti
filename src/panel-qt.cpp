@@ -292,6 +292,28 @@ public:
 	PlatformTab(int platform, QWidget *parent) : QWidget(parent), p_(platform)
 	{
 		auto *v = new QVBoxLayout(this);
+		/* hasta 4 cuentas por plataforma: todas a la misma cola */
+		auto *sel = new QHBoxLayout();
+		acct_ = new QComboBox(this);
+		for (int i = 0; i < ALT_MAX_CUENTAS; i++)
+			acct_->addItem(T("Panel.Cuenta").arg(i + 1));
+		acct_->setToolTip(T("Panel.CuentasAyuda"));
+		acct_->setMinimumContentsLength(22);
+		acct_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+		auto *acct_hint = new QLabel(T("Panel.CuentasAyuda"), this);
+		acct_hint->setObjectName("hint");
+		acct_hint->setWordWrap(true);
+		sel->addWidget(acct_);
+		sel->addWidget(acct_hint, 1);
+		v->addLayout(sel);
+		connect(acct_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int i) {
+			if (i < 0 || i == acc_)
+				return;
+			save_fields();
+			acc_ = i;
+			load_fields();
+			refresh_status();
+		});
 		auto *acc = new QHBoxLayout();
 		status_ = new QLabel(this);
 		status_->setWordWrap(true);
@@ -305,11 +327,11 @@ public:
 		v->addLayout(acc);
 		connect(login_, &QPushButton::clicked, this, [this] {
 			save_fields();
-			A->account_login(p_);
+			A->account_login(slot());
 			refresh_status();
 		});
 		connect(logout_, &QPushButton::clicked, this, [this] {
-			A->account_logout(p_);
+			A->account_logout(slot());
 			refresh_status();
 		});
 
@@ -322,22 +344,22 @@ public:
 			char buf[512];
 			chan_ = new QLineEdit(this);
 			chan_->setPlaceholderText(T(ej[p_]));
-			A->plat_get(p_, 0, buf, sizeof(buf));
+			A->plat_get(slot(), 0, buf, sizeof(buf));
 			chan_->setText(u8(buf));
 			fg->addWidget(new QLabel(T(lab[p_]), this), 0, 0);
 			fg->addWidget(chan_, 0, 1);
 			connect(chan_, &QLineEdit::editingFinished, this, [this] { save_fields(); });
 			connect(chan_, &QLineEdit::returnPressed, this, [this] {
 				save_fields();
-				if (!A->account_active(p_))
-					A->account_login(p_);
+				if (!A->account_active(slot()))
+					A->account_login(slot());
 				refresh_status();
 			});
 			if (p_ == 2) {
 				key_ = new QLineEdit(this);
 				key_->setEchoMode(QLineEdit::PasswordEchoOnEdit);
 				key_->setPlaceholderText(T("Panel.YouTubeClaveEj"));
-				A->plat_get(p_, 1, buf, sizeof(buf));
+				A->plat_get(slot(), 1, buf, sizeof(buf));
 				key_->setText(u8(buf));
 				fg->addWidget(new QLabel(T("Panel.YouTubeClave"), this), 1, 0);
 				fg->addWidget(key_, 1, 1);
@@ -559,20 +581,52 @@ public:
 	void save_fields()
 	{
 		if (chan_)
-			A->plat_set(p_, 0, chan_->text().trimmed().toUtf8().constData());
+			A->plat_set(slot(), 0, chan_->text().trimmed().toUtf8().constData());
 		if (key_)
-			A->plat_set(p_, 1, key_->text().trimmed().toUtf8().constData());
+			A->plat_set(slot(), 1, key_->text().trimmed().toUtf8().constData());
+	}
+
+	int slot() const { return ALT_UI_SLOT(p_, acc_); }
+
+	void load_fields()
+	{
+		char buf[512];
+		if (chan_) {
+			A->plat_get(slot(), 0, buf, sizeof(buf));
+			chan_->setText(u8(buf));
+		}
+		if (key_) {
+			A->plat_get(slot(), 1, buf, sizeof(buf));
+			key_->setText(u8(buf));
+		}
+	}
+
+	/* nombre de cada cuenta en el desplegable ("Cuenta 2 · darthpoti") */
+	void refresh_accounts()
+	{
+		char buf[256];
+		for (int i = 0; i < ALT_MAX_CUENTAS && i < acct_->count(); i++) {
+			A->account_name(ALT_UI_SLOT(p_, i), buf, sizeof(buf));
+			QString t = T("Panel.Cuenta").arg(i + 1);
+			if (buf[0])
+				t += QString::fromUtf8(" · ") + u8(buf);
+			if (A->account_active(ALT_UI_SLOT(p_, i)))
+				t += QString::fromUtf8(" ●");
+			if (acct_->itemText(i) != t)
+				acct_->setItemText(i, t);
+		}
 	}
 
 	void refresh_status()
 	{
+		refresh_accounts();
 		char buf[512];
-		bool warn = A->account_status(p_, buf, sizeof(buf));
+		bool warn = A->account_status(slot(), buf, sizeof(buf));
 		status_->setText(u8(buf));
 		status_->setObjectName(warn ? "warn" : "");
 		status_->style()->unpolish(status_);
 		status_->style()->polish(status_);
-		bool con = p_ == 0 ? A->account_connected(p_) : A->account_active(p_);
+		bool con = p_ == 0 ? A->account_connected(slot()) : A->account_active(slot());
 		if (!kinds_.isEmpty()) {
 			login_->setVisible(!con);
 			logout_->setVisible(con);
@@ -943,6 +997,8 @@ private:
 	QStringList labels_;
 	QLabel *status_;
 	QLineEdit *chan_ = nullptr, *key_ = nullptr;
+	QComboBox *acct_ = nullptr;
+	int acc_ = 0;
 	QPushButton *login_, *logout_;
 	QListWidget *list_ = nullptr;
 	QComboBox *design_ = nullptr, *cond_ = nullptr;
@@ -1112,7 +1168,10 @@ private:
 			char lab[128];
 			A->kind_label_on(r.platform, r.kind, lab, sizeof(lab));
 			table_->setItem(i, 0, new QTableWidgetItem(u8(r.when)));
-			table_->setItem(i, 1, new QTableWidgetItem(names[r.platform & 3]));
+			QString plat = names[r.platform & 3];
+			if (r.channel[0])
+				plat += QString::fromUtf8(" · ") + u8(r.channel);
+			table_->setItem(i, 1, new QTableWidgetItem(plat));
 			table_->setItem(i, 2, new QTableWidgetItem(u8(lab)));
 			table_->setItem(i, 3, new QTableWidgetItem(u8(r.user)));
 			table_->setItem(i, 4, new QTableWidgetItem(u8(r.summary)));
@@ -1211,12 +1270,19 @@ private:
 		char buf[512];
 		static const char *names[] = {"Twitch", "Kick", "YouTube", "TikTok"};
 		QStringList lines;
-		for (int p = 0; p < 4; p++) {
-			if (p > 0 && !A->account_active(p))
-				continue;
-			A->account_status(p, buf, sizeof(buf));
-			lines << QString(names[p]) + ": " + u8(buf);
-		}
+		for (int p = 0; p < 4; p++)
+			for (int a = 0; a < ALT_MAX_CUENTAS; a++) {
+				int s = ALT_UI_SLOT(p, a);
+				if ((p > 0 || a > 0) && !A->account_active(s))
+					continue;
+				A->account_status(s, buf, sizeof(buf));
+				char nm[128];
+				A->account_name(s, nm, sizeof(nm));
+				QString who = names[p];
+				if (a > 0 || nm[0])
+					who += QString(" (") + (nm[0] ? u8(nm) : T("Panel.Cuenta").arg(a + 1)) + ")";
+				lines << who + ": " + u8(buf);
+			}
 		status_->setText(lines.join("\n"));
 		pause_->blockSignals(true);
 		pause_->setChecked(A->paused());

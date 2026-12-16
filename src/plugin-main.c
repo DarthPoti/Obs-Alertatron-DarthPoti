@@ -119,7 +119,7 @@ void obs_module_unload(void)
 	alt_menu_shutdown();
 	alertatron_updater_shutdown();
 	alt_twitch_shutdown();
-	alt_eventsub_stop();
+	alt_eventsub_stop(-1);
 	alt_plats_shutdown();
 	alt_alerts_shutdown();
 }

@@ -362,6 +362,8 @@ char *alt_format(const char *tpl, const struct alt_event *ev)
 					v = ev->message;
 				else if (n == 7 && !strncmp(p + 1, "detalle", 7))
 					v = ev->detail;
+				else if (n == 6 && !strncmp(p + 1, "cuenta", 6))
+					v = ev->channel;
 				if (v) {
 					dstr_cat(&o, v);
 					p = e + 1;

@@ -16,13 +16,20 @@
 extern "C" {
 #endif
 
-#define ALT_UI_ABI 3
+#define ALT_UI_ABI 4
+
+/* ABI 4: varias cuentas por plataforma. Las funciones account_* y plat_*
+ * reciben un "hueco" = plataforma + 4 * cuenta (cuenta 0..3). */
+#define ALT_UI_SLOT(platform, account) ((platform) + 4 * (account))
+#define ALT_MAX_CUENTAS 4
 
 struct alt_history_row {
 	int platform, kind;
 	char when[16];      /* "21:04:33" */
 	char user[64];
 	char summary[256];  /* "500 bits · mensaje..." */
+	int account;        /* ABI 4: cuenta 0..3 de esa plataforma */
+	char channel[64];   /* canal que recibio el evento */
 };
 
 struct alt_core_api {
@@ -76,6 +83,8 @@ struct alt_core_api {
 	void (*plat_get)(int platform, int field, char *out, size_t n);
 	void (*plat_set)(int platform, int field, const char *value);
 	bool (*account_active)(int platform); /* conectada por el usuario (aunque espere) */
+	/* ABI 4: nombre visible de la cuenta del hueco ("" si no hay) */
+	void (*account_name)(int slot, char *out, size_t n);
 };
 
 #if defined(_WIN32) && defined(CT_GUIDE_DLL)
