@@ -44,12 +44,17 @@ alt_ws_t *alt_ws_connect(const char *url, char *err, size_t errlen)
 	URL_COMPONENTS uc = {sizeof(uc)};
 	uc.lpszHostName = host;
 	uc.dwHostNameLength = 256;
+	wchar_t extra[512];
 	uc.lpszUrlPath = path;
 	uc.dwUrlPathLength = 768;
+	uc.lpszExtraInfo = extra; /* "?canal=..." (rele de Kick) */
+	uc.dwExtraInfoLength = 512;
 	if (!WinHttpCrackUrl(tmp, 0, 0, &uc)) {
 		set_err(err, errlen, "URL no valida");
 		return NULL;
 	}
+	if (uc.dwExtraInfoLength && wcslen(path) + wcslen(extra) < 768)
+		wcscat(path, extra);
 	alt_ws_t *ws = bzalloc(sizeof(*ws));
 	ws->ses = WinHttpOpen(L"Alertatron", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
 			      WINHTTP_NO_PROXY_BYPASS, 0);
