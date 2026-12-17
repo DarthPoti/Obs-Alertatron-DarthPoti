@@ -22,7 +22,7 @@ Autor: DarthPoti · [codepoti.com](https://codepoti.com)
 - **Variaciones** como en StreamElements: hasta 8 por alerta, cada una con su diseño, según cantidad
   mínima o exacta, al azar, nivel de sub (también Prime) o meses de resub.
 - Panel acoplable opcional (Paneles › Alertatron): cola, pausar, saltar e historial con **Repetir**.
-- **Alertas prefabricadas**: 6 paneles gama Tron y 4 personajes animados, para usarlas tal cual o
+- **Alertas prefabricadas**: 6 paneles gama Tron, el panel Hex Oro de CodePoti y 4 personajes animados, para usarlas tal cual o
   como base de las tuyas.
 - Tus propias imágenes, GIF, vídeos con transparencia y sonidos.
 - La fuente «Alertatron · Alertas» se crea sola en tu escena la primera vez.

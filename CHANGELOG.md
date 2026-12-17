@@ -10,6 +10,7 @@ Versión estable: las 4 plataformas en un solo panel.
 - Variaciones también en las nuevas alertas (por importe, kicks, diamantes, meses de miembro...).
 - Historial, cola y panel acoplable comunes a las 4 plataformas; el panel acoplable muestra el estado de cada una.
 - Guía actualizada con el paso «Conecta tus plataformas».
+- Nueva plantilla prefabricada **Hex Oro (CodePoti)**: el escudo Hex en dorado con el icono CP de CodePoti; los textos salen en la paleta dorada.
 
 ## 1.0.0-beta.1 (2026-12-09)
 Primera beta pública: funciona entero, faltan detalles por pulir antes de la 1.0.0.

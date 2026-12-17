@@ -349,6 +349,69 @@
     ctx.restore();
   }
 
+  /* 7 · HEX ORO (CodePoti): el escudo Hex en la paleta Hex Oro, con el icono CP.
+   * El icono lo pone quien dibuja en G.ALERTATRON_ICONO (Image ya cargada);
+   * sin él se dibuja «CP» con la fuente del sistema. */
+  const O = { o1: '#f1d27a', o2: '#d4a937', o3: '#a8811f', fondo: '#0d0b12', titulo: '#e2bd55', nombre: '#fbf3de', mensaje: '#e9dcc0' };
+  function pHexOro(ctx, t, o) {
+    const r = 22, hw = Math.sqrt(3) * r, vh = 1.5 * r;
+    const ocx = X + 110, ocy = Y + H / 2;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(X - 4, Y - 4, W + 8, H + 8); ctx.clip();
+    for (let row = -1; row * vh < H + r; row++) {
+      for (let col = -1; col * hw < W + hw; col++) {
+        const cx = X + col * hw + (row % 2 ? hw / 2 : 0), cy = Y + row * vh;
+        const d = Math.hypot(cx - ocx, cy - ocy) / W;
+        const k = eback(seg(t, 80 + d * 650, 380 + d * 650));
+        const ko = 1 - eo(seg(t, DUR - 700 + d * 450, DUR - 450 + d * 450));
+        const s = Math.min(k, ko);
+        if (s <= 0.01) continue;
+        hexPath(ctx, cx, cy, (r - 1.5) * s);
+        const wave = Math.max(0, 1 - Math.abs(((t - 1500) % 1800) / 1800 * 1.6 - d * 1.2 - 0.1) * 8);
+        ctx.fillStyle = `rgba(${lerp(16, 120, wave)},${lerp(13, 92, wave)},${lerp(20, 30, wave)},0.93)`;
+        ctx.fill();
+        const luz = rnd(row * 31 + col * 7) > 0.93;
+        ctx.strokeStyle = luz ? 'rgba(241,210,122,0.85)' : 'rgba(212,169,55,0.30)'; ctx.lineWidth = 1.2; ctx.stroke();
+      }
+    }
+    ctx.restore();
+    const fa = seg(t, 500, 800) * (1 - seg(t, DUR - 800, DUR - 550));
+    if (fa > 0) {
+      ctx.save(); ctx.globalAlpha = fa;
+      const g = ctx.createLinearGradient(X, 0, X + W, 0);
+      g.addColorStop(0, O.o3); g.addColorStop(0.5, O.o1); g.addColorStop(1, O.o3);
+      ctx.fillStyle = g; ctx.fillRect(X, Y, W, 2); ctx.fillRect(X, Y + H - 2, W, 2);
+      brackets(ctx, X, Y, W, H, 8, 26, 3, O.o2);
+      hexPath(ctx, ocx, ocy, 62); ctx.fillStyle = 'rgba(13,11,18,0.96)'; ctx.fill();
+      ctx.strokeStyle = O.o2; ctx.lineWidth = 4; glow(ctx, O.o2, 14); ctx.stroke(); noGlow(ctx);
+      const ic = G.ALERTATRON_ICONO;
+      const pul = 1 + 0.04 * Math.sin(t / 260);
+      if (ic && ic.complete) {
+        const sz = 112 * pul;
+        ctx.drawImage(ic, ocx - sz / 2, ocy - sz / 2, sz, sz);
+      } else {
+        hexPath(ctx, ocx, ocy, 46); ctx.strokeStyle = O.o3; ctx.lineWidth = 2; ctx.stroke();
+        txt(ctx, 'CP', ocx, ocy - 22, 40, O.o1, true, F, 'center');
+      }
+      const up = (1 - eo(seg(t, 600, 1100))) * 24;
+      ctx.globalAlpha = fa * seg(t, 600, 1000);
+      txt(ctx, o.titulo, X + 200, Y + 24 + up, 30, O.titulo);
+      txt(ctx, o.nombre, X + 200, Y + 64 + up, 64, O.nombre);
+      ctx.globalAlpha = fa * seg(t, 950, 1300);
+      txt(ctx, o.mensaje, X + 200, Y + 142, 28, O.mensaje, false);
+      ctx.restore();
+    }
+    // destello que barre el panel al entrar
+    const sw = seg(t, 700, 1500);
+    if (sw > 0 && sw < 1) {
+      ctx.save(); ctx.beginPath(); ctx.rect(X, Y, W, H); ctx.clip();
+      const sx = X - 200 + (W + 400) * eio(sw);
+      const gr = ctx.createLinearGradient(sx - 120, 0, sx + 120, 0);
+      gr.addColorStop(0, 'rgba(241,210,122,0)'); gr.addColorStop(0.5, 'rgba(255,243,196,0.22)'); gr.addColorStop(1, 'rgba(241,210,122,0)');
+      ctx.fillStyle = gr; ctx.fillRect(sx - 120, Y, 240, H); ctx.restore();
+    }
+  }
+
   const PANELS = {
     escaner: { nombre: 'Tron Escáner', fn: pEscaner, desc: 'Se abre desde el centro, la barra de escáner lo cruza, el título se escribe letra a letra y se cierra en una línea roja.' },
     radar: { nombre: 'Radar', fn: pRadar, desc: 'Un radar gira, detecta un eco y despliega el panel; el nombre se descifra carácter a carácter.' },
@@ -356,6 +419,7 @@
     senal: { nombre: 'Señal', fn: pSenal, desc: 'Entra con interferencias y separación RGB, se llenan las barras de señal y se apaga como un monitor antiguo.' },
     hex: { nombre: 'Escudo Hex', fn: pHex, desc: 'El panel se arma con celdas hexagonales en onda, con emblema de escudo y un pulso de energía.' },
     objetivo: { nombre: 'Objetivo', fn: pObjetivo, desc: 'Una mira gira y fija el objetivo, las escuadras convergen y el título parpadea OBJETIVO ADQUIRIDO.' },
+    'hex-oro': { nombre: 'Hex Oro (CodePoti)', fn: pHexOro, desc: 'El escudo Hex en dorado CodePoti: celdas en onda, icono CP que late y un destello de oro.' },
   };
 
   /* ======================= PERSONAJES ======================= */

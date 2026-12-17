@@ -316,8 +316,23 @@ static void text_alpha(struct alertsrc *s, int i, float a)
 	obs_data_release(d);
 }
 
+/* Colores de los textos (RGB) segun la plantilla: Hex Oro va en la paleta
+ * dorada de CodePoti; el resto, azul electrico apagado, blanco y gris */
+static void text_colors(struct alertsrc *s)
+{
+	bool oro = !strcmp(s->look.tpl, "hex-oro");
+	const uint32_t c[3] = {oro ? 0xE2BD55u : 0x50A0E0u, oro ? 0xFBF3DEu : 0xFFFFFFu, oro ? 0xE9DCC0u : 0xC8C8C8u};
+	for (int i = 0; i < 3; i++) {
+		if (s->base_color[i] != c[i]) {
+			s->base_color[i] = c[i];
+			s->alpha_q[i] = -1; /* obliga a repintar el color */
+		}
+	}
+}
+
 static void build_texts(struct alertsrc *s)
 {
+	text_colors(s);
 	char *title = alt_format(s->look.title, &s->ev);
 	char *line = alt_format(s->look.text, &s->ev);
 	if (is_escaner(s))
@@ -561,7 +576,7 @@ static void render_prefab(struct alertsrc *s, float px, float py)
 		at = an = am = (1.f - out) * (t < 450 && ((int)(t / 50) % 3) == 0 ? 0.35f : 1.f);
 		show = t < D - 150;
 		tx = nx = 40.f;
-	} else if (!strcmp(id, "hex")) {
+	} else if (!strcmp(id, "hex") || !strcmp(id, "hex-oro")) {
 		float fa = seg(t, 500, 800) * (1.f - seg(t, D - 800, D - 550));
 		up = (1.f - eo3(seg(t, 600, 1100))) * 24.f;
 		at = an = fa * seg(t, 600, 1000);

@@ -80,10 +80,11 @@ static void c_default_sound(int k, char *out, size_t n)
 /* Paneles prefabricados (diseno de Patricia, by DarthPoti) */
 static bool c_template(int i, char *id, size_t idn, char *name, size_t namen)
 {
-	static const char *ids[] = {"tron-escaner", "radar", "expediente", "senal", "hex", "objetivo"};
+	static const char *ids[] = {"tron-escaner", "radar", "expediente", "senal", "hex", "objetivo", "hex-oro"};
 	static const char *keys[] = {"Plantilla.Escaner", "Plantilla.Radar", "Plantilla.Expediente",
-				     "Plantilla.Senal", "Plantilla.Hex", "Plantilla.Objetivo"};
-	if (i < 0 || i >= 6)
+				     "Plantilla.Senal", "Plantilla.Hex", "Plantilla.Objetivo",
+				     "Plantilla.HexOro"};
+	if (i < 0 || i >= 7)
 		return false;
 	snprintf(id, idn, "%s", ids[i]);
 	snprintf(name, namen, "%s", obs_module_text(keys[i]));

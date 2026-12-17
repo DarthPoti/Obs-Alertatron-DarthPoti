@@ -1,7 +1,7 @@
 // Alertatron by DarthPoti - fondos de las plantillas prefabricadas
 // Dibuja los paneles de Patricia (alertas.js) SIN los textos variables
 // (titulo, nombre, mensaje): esos los pone el plugin con el nombre real.
-// Uso: node render.mjs <salida>  -> <salida>/<id>/0000.png ... (900x260, 30 fps)
+// Uso: node render.mjs <salida> [id]  -> <salida>/<id>/0000.png ... (900x260, 30 fps)
 import { createRequire } from 'module';
 import fs from 'fs'; import path from 'path'; import url from 'url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -11,7 +11,12 @@ const b = await chromium.launch(); const p = await b.newPage();
 p.on('pageerror', e => console.log('ERR', e.message));
 await p.setContent('<!DOCTYPE html><meta charset="utf-8"><body></body>');
 await p.addScriptTag({ content: fs.readFileSync(path.join(here, 'alertas.js'), 'utf8') });
-const ids = await p.evaluate(() => Object.keys(ALERTATRON.PANELS).filter(i => i !== 'escaner'));
+// icono CP de CodePoti (Hex Oro) para la plantilla hex-oro
+const icono = 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(here, 'codepoti-icono.svg')).toString('base64');
+await p.evaluate(async (src) => { const i = new Image(); i.src = src; await i.decode(); window.ALERTATRON_ICONO = i; }, icono);
+const solo = process.argv[3];
+const ids = await p.evaluate(() => Object.keys(ALERTATRON.PANELS).filter(i => i !== 'escaner'))
+  .then(l => solo ? l.filter(i => i === solo) : l);
 for (const id of ids) {
   const dir = `${OUT}/${id}`; fs.mkdirSync(dir, { recursive: true });
   const n = Math.round(ALERTATRON_DUR() / 1000 * FPS);

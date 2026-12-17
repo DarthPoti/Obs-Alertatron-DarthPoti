@@ -11,7 +11,7 @@
 
 /* Como se ve y suena una alerta */
 struct alt_look {
-	char tpl[32];        /* panel: "tron-escaner", "radar", "expediente", "senal", "hex", "objetivo" */
+	char tpl[32];        /* panel: "tron-escaner", "radar", "expediente", "senal", "hex", "objetivo", "hex-oro" */
 	char character[32];  /* personaje animado: "", "poti", "voltio", "rex", "chispa" */
 	char title[160];     /* admite {usuario} {cantidad} {meses} {mensaje} {detalle} {nivel} {cuenta} */
 	char text[256];
